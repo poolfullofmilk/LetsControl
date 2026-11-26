@@ -1,0 +1,302 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace LetsControl.Desktop.Interop;
+
+// What The Helper's Page Sends: Move, Down, Up, Wheel Or Key,
+// Positions As Shares Of The Shared Screen, Keys By Their Place On The Keyboard
+public sealed record RemoteInput(string T, double X, double Y, int B, double Dx, double Dy, string? C, bool D);
+
+public static partial class InputInjector
+{
+    private const uint MouseInput = 0;
+    private const uint KeyboardInput = 1;
+    private const uint Move = 0x1;
+    private const uint Wheel = 0x800;
+    private const uint HorizontalWheel = 0x1000;
+    private const uint VirtualDesk = 0x4000;
+    private const uint Absolute = 0x8000;
+    private const uint Extended = 0x1;
+    private const uint KeyUp = 0x2;
+    private const uint ScanCode = 0x8;
+
+    // A Wheel Notch, And The Most One Message May Turn
+    private const int Notch = 120;
+    private const int MostWheel = 10 * Notch;
+
+    // Left, Middle, Right, Back And Forward, As The Page Numbers Them
+    private static readonly (uint Down, uint Up, uint Data)[] s_buttons =
+    [
+        (0x2, 0x4, 0),
+        (0x20, 0x40, 0),
+        (0x8, 0x10, 0),
+        (0x80, 0x100, 1),
+        (0x80, 0x100, 2),
+    ];
+
+    // Set 1 Scan Codes By KeyboardEvent.code, 0xE0 Marks An Extended Key
+    private static readonly Dictionary<string, ushort> s_scanCodes = new()
+    {
+        ["Escape"] = 0x01, ["Digit1"] = 0x02, ["Digit2"] = 0x03, ["Digit3"] = 0x04, ["Digit4"] = 0x05,
+        ["Digit5"] = 0x06, ["Digit6"] = 0x07, ["Digit7"] = 0x08, ["Digit8"] = 0x09, ["Digit9"] = 0x0A,
+        ["Digit0"] = 0x0B, ["Minus"] = 0x0C, ["Equal"] = 0x0D, ["Backspace"] = 0x0E, ["Tab"] = 0x0F,
+        ["KeyQ"] = 0x10, ["KeyW"] = 0x11, ["KeyE"] = 0x12, ["KeyR"] = 0x13, ["KeyT"] = 0x14,
+        ["KeyY"] = 0x15, ["KeyU"] = 0x16, ["KeyI"] = 0x17, ["KeyO"] = 0x18, ["KeyP"] = 0x19,
+        ["BracketLeft"] = 0x1A, ["BracketRight"] = 0x1B, ["Enter"] = 0x1C, ["ControlLeft"] = 0x1D,
+        ["KeyA"] = 0x1E, ["KeyS"] = 0x1F, ["KeyD"] = 0x20, ["KeyF"] = 0x21, ["KeyG"] = 0x22,
+        ["KeyH"] = 0x23, ["KeyJ"] = 0x24, ["KeyK"] = 0x25, ["KeyL"] = 0x26, ["Semicolon"] = 0x27,
+        ["Quote"] = 0x28, ["Backquote"] = 0x29, ["ShiftLeft"] = 0x2A, ["Backslash"] = 0x2B,
+        ["KeyZ"] = 0x2C, ["KeyX"] = 0x2D, ["KeyC"] = 0x2E, ["KeyV"] = 0x2F, ["KeyB"] = 0x30,
+        ["KeyN"] = 0x31, ["KeyM"] = 0x32, ["Comma"] = 0x33, ["Period"] = 0x34, ["Slash"] = 0x35,
+        ["ShiftRight"] = 0x36, ["NumpadMultiply"] = 0x37, ["AltLeft"] = 0x38, ["Space"] = 0x39,
+        ["CapsLock"] = 0x3A, ["F1"] = 0x3B, ["F2"] = 0x3C, ["F3"] = 0x3D, ["F4"] = 0x3E,
+        ["F5"] = 0x3F, ["F6"] = 0x40, ["F7"] = 0x41, ["F8"] = 0x42, ["F9"] = 0x43, ["F10"] = 0x44,
+        ["ScrollLock"] = 0x46, ["Numpad7"] = 0x47, ["Numpad8"] = 0x48, ["Numpad9"] = 0x49,
+        ["NumpadSubtract"] = 0x4A, ["Numpad4"] = 0x4B, ["Numpad5"] = 0x4C, ["Numpad6"] = 0x4D,
+        ["NumpadAdd"] = 0x4E, ["Numpad1"] = 0x4F, ["Numpad2"] = 0x50, ["Numpad3"] = 0x51,
+        ["Numpad0"] = 0x52, ["NumpadDecimal"] = 0x53, ["IntlBackslash"] = 0x56, ["F11"] = 0x57,
+        ["F12"] = 0x58, ["IntlRo"] = 0x73, ["IntlYen"] = 0x7D, ["NumpadEnter"] = 0xE01C,
+        ["ControlRight"] = 0xE01D, ["NumpadDivide"] = 0xE035, ["PrintScreen"] = 0xE037,
+        ["AltRight"] = 0xE038, ["Home"] = 0xE047, ["ArrowUp"] = 0xE048, ["PageUp"] = 0xE049,
+        ["ArrowLeft"] = 0xE04B, ["ArrowRight"] = 0xE04D, ["End"] = 0xE04F, ["ArrowDown"] = 0xE050,
+        ["PageDown"] = 0xE051, ["Insert"] = 0xE052, ["Delete"] = 0xE053, ["MetaLeft"] = 0xE05B,
+        ["MetaRight"] = 0xE05C, ["ContextMenu"] = 0xE05D,
+    };
+
+    // Pause And Num Lock Share A Scan Code, So They Go By Virtual Key
+    private static readonly Dictionary<string, (ushort Key, uint Flags)> s_virtualKeys = new()
+    {
+        ["Pause"] = (0x13, 0),
+        ["NumLock"] = (0x90, Extended),
+    };
+
+    // Held Now, Let Go When Control Or The Session Ends
+    private static readonly HashSet<string> s_keysDown = [];
+    private static readonly HashSet<int> s_buttonsDown = [];
+
+    static InputInjector()
+    {
+        Debug.Assert(SelfTestPasses());
+    }
+
+    public static void Apply(RemoteInput input, ScreenBounds screen)
+    {
+        switch (input.T)
+        {
+            case "m":
+                SendMouse(screen, input.X, input.Y, Move, 0);
+                break;
+            case "d" or "u" when input.B is >= 0 and < 5:
+                var (down, up, data) = s_buttons[input.B];
+                var isDown = input.T == "d";
+                if (isDown ? s_buttonsDown.Add(input.B) : s_buttonsDown.Remove(input.B))
+                {
+                    SendMouse(screen, input.X, input.Y, Move | (isDown ? down : up), data);
+                }
+
+                break;
+            case "w":
+                if (WheelOf(input.Dy) is not 0 and var vertical)
+                {
+                    Send(Mouse(0, 0, Wheel, unchecked((uint)vertical)));
+                }
+
+                if (WheelOf(input.Dx) is not 0 and var horizontal)
+                {
+                    Send(Mouse(0, 0, HorizontalWheel, unchecked((uint)horizontal)));
+                }
+
+                break;
+            case "k" when input.C is { } code && IsKnown(code):
+                // Held Keys Repeat, A Key Is Let Go Only After It Was Pressed Here
+                if (input.D)
+                {
+                    s_keysDown.Add(code);
+                    SendKey(code, true);
+                }
+                else if (s_keysDown.Remove(code))
+                {
+                    SendKey(code, false);
+                }
+
+                break;
+        }
+    }
+
+    public static void ReleaseAll()
+    {
+        // Nothing Stays Held On The Shared PC After The Helper Lets Go
+        foreach (var code in s_keysDown)
+        {
+            SendKey(code, false);
+        }
+
+        foreach (var button in s_buttonsDown)
+        {
+            Send(Mouse(0, 0, s_buttons[button].Up, s_buttons[button].Data));
+        }
+
+        s_keysDown.Clear();
+        s_buttonsDown.Clear();
+    }
+
+    private static bool IsKnown(string code)
+    {
+        return s_scanCodes.ContainsKey(code) || s_virtualKeys.ContainsKey(code);
+    }
+
+    private static void SendKey(string code, bool down)
+    {
+        if (s_scanCodes.TryGetValue(code, out var scan))
+        {
+            Send(
+                Key(
+                    0,
+                    (ushort)(scan & 0xFF),
+                    ScanCode | (scan > 0xFF ? Extended : 0) | (down ? 0 : KeyUp)
+                )
+            );
+        }
+        else if (s_virtualKeys.TryGetValue(code, out var virtualKey))
+        {
+            Send(Key(virtualKey.Key, 0, virtualKey.Flags | (down ? 0 : KeyUp)));
+        }
+    }
+
+    private static void SendMouse(ScreenBounds screen, double x, double y, uint flags, uint data)
+    {
+        // The Share Becomes A Pixel On That Monitor, Then 0 To 65535 Over All Of Them
+        var (left, top, width, height) = (
+            GetSystemMetrics(76),
+            GetSystemMetrics(77),
+            Math.Max(1, GetSystemMetrics(78)),
+            Math.Max(1, GetSystemMetrics(79))
+        );
+        var pixelX = screen.Left + (int)Math.Round(Share(x) * Math.Max(0, screen.Width - 1));
+        var pixelY = screen.Top + (int)Math.Round(Share(y) * Math.Max(0, screen.Height - 1));
+        Send(
+            Mouse(
+                AbsoluteOf(pixelX - left, width),
+                AbsoluteOf(pixelY - top, height),
+                flags | Absolute | VirtualDesk,
+                data
+            )
+        );
+    }
+
+    private static int AbsoluteOf(int pixel, int span)
+    {
+        // Aimed At The Pixel's Middle, So Either Way Windows Rounds It Lands There
+        return Math.Clamp((int)((pixel + 0.5) * 65536 / span), 0, 65535);
+    }
+
+    private static double Share(double value)
+    {
+        return double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+    }
+
+    private static int WheelOf(double units)
+    {
+        return double.IsFinite(units) ? (int)Math.Clamp(Math.Round(units), -MostWheel, MostWheel) : 0;
+    }
+
+    private static Input Mouse(int x, int y, uint flags, uint data)
+    {
+        return new Input
+        {
+            Type = MouseInput,
+            Data = new InputUnion
+            {
+                Mouse = new MouseData
+                {
+                    X = x,
+                    Y = y,
+                    Data = data,
+                    Flags = flags,
+                },
+            },
+        };
+    }
+
+    private static Input Key(ushort virtualKey, ushort scan, uint flags)
+    {
+        return new Input
+        {
+            Type = KeyboardInput,
+            Data = new InputUnion
+            {
+                Keyboard = new KeyboardData
+                {
+                    VirtualKey = virtualKey,
+                    Scan = scan,
+                    Flags = flags,
+                },
+            },
+        };
+    }
+
+    private static unsafe void Send(Input input)
+    {
+        // Windows Refuses Input Into Apps Running As Administrator, Quietly
+        _ = SendInput(1, &input, sizeof(Input));
+    }
+
+    private static bool SelfTestPasses()
+    {
+        // The Pixel Each Value Maps Back To Through MulDiv Is The One Aimed At
+        static int Back(int value, int span) => (int)((long)value * span / 65536);
+        int[] spans = [1366, 1920, 3840, 5760];
+        return spans.All(span =>
+                Enumerable.Range(0, span).All(pixel => Back(AbsoluteOf(pixel, span), span) == pixel)
+            )
+            && s_scanCodes.Values.Distinct().Count() == s_scanCodes.Count
+            && s_scanCodes.Values.All(scan => scan < 0x80 || scan >> 8 == 0xE0)
+            && Share(double.NaN) == 0
+            && Share(2) == 1
+            && WheelOf(1e9) == MostWheel;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public InputUnion Data;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)]
+        public MouseData Mouse;
+
+        [FieldOffset(0)]
+        public KeyboardData Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseData
+    {
+        public int X;
+        public int Y;
+        public uint Data;
+        public uint Flags;
+        public uint Time;
+        public nint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardData
+    {
+        public ushort VirtualKey;
+        public ushort Scan;
+        public uint Flags;
+        public uint Time;
+        public nint ExtraInfo;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static unsafe partial uint SendInput(uint count, Input* inputs, int size);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
+}

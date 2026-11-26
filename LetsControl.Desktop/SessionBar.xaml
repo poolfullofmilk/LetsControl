@@ -1,0 +1,79 @@
+<Window
+    x:Class="LetsControl.Desktop.SessionBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="LetsControl"
+    WindowStyle="None"
+    AllowsTransparency="True"
+    Background="Transparent"
+    ResizeMode="NoResize"
+    SizeToContent="WidthAndHeight"
+    Topmost="True"
+    ShowInTaskbar="False"
+    ShowActivated="False"
+    FontFamily="Segoe UI Variable Text, Segoe UI"
+    FontSize="14"
+    UseLayoutRounding="True"
+>
+    <Window.Resources>
+        <!-- The App's Small Buttons: Tonal Blue, 15 Px Corners, No Outline -->
+        <Style x:Key="BarButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#B1D1FE" />
+            <Setter Property="Background" Value="#333D8BFD" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="15"
+                            Padding="{TemplateBinding Padding}"
+                        >
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#4D3D8BFD" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Stopping Is Red, Like Every Removal -->
+        <Style x:Key="StopButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="#F64E62" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#E0475A" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <!-- Room Round The Bar For Its Shadow, Clicks There Pass Through -->
+    <Border Margin="40,12,40,40" Background="#2A2A2A" CornerRadius="20" Padding="16,8,8,8">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="40" ShadowDepth="12" Direction="270" Opacity="0.5" Color="Black" />
+        </Border.Effect>
+        <StackPanel Orientation="Horizontal">
+            <Ellipse Width="10" Height="10" Fill="#F64E62" VerticalAlignment="Center" />
+            <TextBlock
+                x:Name="Message"
+                Margin="10,0,16,0"
+                VerticalAlignment="Center"
+                Foreground="#D9FFFFFF"
+            />
+            <Button x:Name="ActionButton" Style="{StaticResource BarButton}" Click="OnAction" />
+            <Button
+                Margin="8,0,0,0"
+                Style="{StaticResource StopButton}"
+                Content="Stop Sharing"
+                Click="OnStop"
+            />
+        </StackPanel>
+    </Border>
+</Window>

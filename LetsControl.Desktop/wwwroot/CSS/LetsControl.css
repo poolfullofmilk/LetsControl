@@ -1,0 +1,241 @@
+/* Nunito, Self Hosted, Latin And Latin Extended */
+@font-face {
+    font-family: "Nunito";
+    font-style: normal;
+    font-weight: 200 1000;
+    font-display: swap;
+    src: url("../Fonts/Nunito-Latin.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "Nunito";
+    font-style: normal;
+    font-weight: 200 1000;
+    font-display: swap;
+    src: url("../Fonts/Nunito-LatinExt.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Shared Tokens */
+:root {
+    --radius-panel: 20px;
+    --radius-inner: 10px;
+    --radius-pill: 999px;
+    --page-gutter: 28px;
+    --page-top: 80px;
+    --page-bottom: 28px;
+    /* Every Field */
+    --field-height: 40px;
+    --nav-width: 240px;
+    --glass-opacity: 66%;
+    --glass-blur: blur(12px);
+    --row-hover-amount: 12%;
+    --row-hover: color-mix(in srgb, var(--mud-palette-black) var(--row-hover-amount), transparent);
+    --popover-opacity: 92%;
+    --inset-fill: color-mix(in srgb, var(--mud-palette-black) 22%, transparent);
+    --tonal-info: color-mix(in srgb, var(--mud-palette-secondary) 20%, transparent);
+    --tonal-info-hover: color-mix(in srgb, var(--mud-palette-secondary) 30%, transparent);
+    --lifted-surface: color-mix(in srgb, var(--mud-palette-white) 10%, var(--mud-palette-surface));
+    --grip: color-mix(in srgb, var(--mud-palette-white) 85%, var(--mud-palette-surface));
+    /* One Screen Pixel In CSS Pixels, Kept Current By Script */
+    --device-pixel: 1px;
+    /* The Scrollbar As Drawn, Whole Screen Pixels Rounded Down */
+    --scrollbar-width: round(down, 10px, var(--device-pixel));
+    --scrollbar-thumb: color-mix(in srgb, var(--mud-palette-white) 15%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--mud-palette-white) 35%, transparent);
+    --quick: 120ms ease-out;
+    /* Every Crossfade, Popover And Card Move Takes This Long */
+    --fade-time: 150ms;
+    --fade: var(--fade-time) ease-out;
+}
+
+/* Scaled 1080p Screens Get A Slimmer Frame */
+@media (max-width: 1440px) {
+    :root {
+        --nav-width: 200px;
+        --page-gutter: 20px;
+    }
+}
+
+/* Popovers Open And Close In The Crossfades' Time */
+.mud-popover {
+    transition-duration: var(--fade-time) !important;
+}
+
+    /* A Waiting Tooltip Still Closes At Once */
+    .mud-tooltip:not(.mud-popover-open) {
+        transition-delay: 0ms !important;
+    }
+
+/* Menus Frost Nearly Opaque */
+.mud-popover.mud-paper {
+    background-color: color-mix(in srgb, var(--mud-palette-surface) var(--popover-opacity), transparent);
+    backdrop-filter: var(--glass-blur);
+}
+
+    /* A Picked Item Reads Light Blue, Never Dimmed Grey */
+    .mud-popover .mud-selected-item.mud-primary-text {
+        color: var(--mud-palette-info) !important;
+    }
+
+    /* Items Darken Like Every Row, The Picked One Too */
+    .mud-popover :is(.mud-list-item-clickable, .mud-menu-item):not(.mud-list-item-disabled, .mud-menu-item-disabled):hover,
+    .mud-popover .mud-selected-item {
+        background-color: var(--row-hover) !important;
+    }
+
+/* Thin Scrollbars With No Arrows, Like The Rest Of Windows */
+::-webkit-scrollbar {
+    width: var(--scrollbar-width);
+    height: var(--scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+::-webkit-scrollbar-button {
+    display: none;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: var(--radius-pill);
+    background-clip: padding-box;
+    background-color: var(--scrollbar-thumb);
+}
+
+    ::-webkit-scrollbar-thumb:hover {
+        background-color: var(--scrollbar-thumb-hover);
+    }
+
+/* Dialogs Blur The Page Behind Them */
+.mud-overlay-scrim.mud-overlay-dark {
+    backdrop-filter: var(--glass-blur);
+}
+
+/* A Panel Scrolled Into View Keeps The Page's Bottom Gap */
+.rounded-panel {
+    border-radius: var(--radius-panel) !important;
+    scroll-margin-bottom: var(--page-bottom);
+}
+
+/* Page Gutters, Top Clears The App Bar */
+.page-gutter {
+    padding: var(--page-top) var(--page-gutter) var(--page-bottom) !important;
+}
+
+/* Fill Pages End On The Bottom Gutter */
+.page-fill {
+    height: calc(100vh - var(--page-top) - var(--page-bottom));
+    min-height: 0;
+}
+
+.fill-column {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.fill {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+/* Setting Rows Share One Height, Switch Or Button Alike */
+.setting-row {
+    min-height: 56px;
+    padding-block: 8px;
+}
+
+    /* The Title Pushes Others Right, On Its Value's Baseline */
+    .setting-row > :first-child {
+        margin-inline-end: auto;
+        line-height: var(--mud-typography-body2-lineheight);
+    }
+
+    /* Switches Drop Their Hover Padding, So They End Flush */
+    .setting-row .mud-switch-span {
+        margin-inline: -9px;
+    }
+
+/* The Navigation Panel Stays Beside The Page While It Scrolls */
+.nav-panel {
+    position: sticky;
+    top: var(--page-top);
+    width: var(--nav-width);
+    flex-shrink: 0;
+}
+
+/* Header Actions Keep One Line, Only The Title Gives Way */
+.header-row > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+    .header-row > .header-title {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+/* An Empty Or Error State Sits Centred In Its Panel */
+.empty-state {
+    min-height: 320px;
+    height: 100%;
+}
+
+/* One Spinner, Centred In The Room It Has */
+.loading-state {
+    min-height: 320px;
+}
+
+/* A Spinner Over Something Waits Centred In Its Place */
+.centred-spinner {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+
+/* Tooltips Rise On A Lighter Surface, Long Ones Wrap */
+.mud-tooltip.mud-tooltip-default {
+    width: max-content;
+    max-width: 320px !important;
+    padding: 6px 10px;
+    border-radius: var(--radius-inner);
+    background-color: var(--lifted-surface);
+    color: var(--mud-palette-text-primary);
+    box-shadow: var(--mud-elevation-4);
+    font-size: var(--mud-typography-caption-size);
+    font-weight: 400;
+}
+
+    .mud-tooltip.mud-tooltip-default.mud-tooltip-arrow::after {
+        border-color: var(--lifted-surface) transparent transparent transparent;
+    }
+
+/* Tooltips Step Aside While A Menu Is Open */
+.mud-popover-provider:has(.mud-popover-open .mud-menu-list) .mud-tooltip {
+    visibility: hidden;
+}
+
+/* Blazor Shows This Only After A Crash */
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 2000;
+    padding: 12px 24px;
+    background: var(--mud-palette-error);
+    color: var(--mud-palette-error-text);
+}
+
+    #blazor-error-ui .reload {
+        color: inherit;
+        margin-left: 8px;
+    }

@@ -1,0 +1,4 @@
+<Solution>
+    <Project Path="LetsControl.Desktop/LetsControl.Desktop.csproj" />
+    <Project Path="LetsControl.Relay/LetsControl.Relay.csproj" />
+</Solution>

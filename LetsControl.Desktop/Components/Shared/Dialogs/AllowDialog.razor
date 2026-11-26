@@ -1,0 +1,34 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="Someone Entered Your Code"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="4">
+            <MudText Typo="Typo.body1">Only say yes if you asked this person for help yourself</MudText>
+            <Notice Text="They will see everything on your screen. Banks, shops and the police never call to ask for this" />
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        @* Deny Button *@
+        <MudButton Variant="Variant.Text"
+                   OnClick="() => Answer(ShareAnswer.Deny)">
+            Deny
+        </MudButton>
+        @* View Only Button *@
+        <MudButton Variant="Variant.Filled"
+                   StartIcon="@Icons.Material.Rounded.Visibility"
+                   OnClick="() => Answer(ShareAnswer.ViewOnly)">
+            View Only
+        </MudButton>
+        @* Allow Control Button *@
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Info"
+                   StartIcon="@Icons.Material.Rounded.Mouse"
+                   OnClick="() => Answer(ShareAnswer.Control)">
+            Allow Control
+        </MudButton>
+    </DialogActions>
+
+</MudDialog>

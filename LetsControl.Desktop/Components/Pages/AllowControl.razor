@@ -1,0 +1,91 @@
+@page "/"
+
+<PageTitle>Allow Control</PageTitle>
+
+<Header Title="Allow Control">
+    <MudStack Spacing="6"
+              Class="panel-column">
+        @switch (Sharing.State)
+        {
+            case ShareState.Offline:
+                @* Offline Panel *@
+                <Panel Title="Your Code">
+                    <MudStack Row
+                              AlignItems="AlignItems.Center"
+                              Spacing="4"
+                              Class="code-row">
+                        <MudText Typo="Typo.body2"
+                                 Class="mud-text-secondary">
+                            Could not reach the server, check your internet
+                        </MudText>
+                        <MudSpacer />
+                        @* Try Again Button *@
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Info"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Rounded.Refresh"
+                                   OnClick="Sharing.TryAgain">
+                            Try Again
+                        </MudButton>
+                    </MudStack>
+                </Panel>
+                break;
+            case ShareState.Live:
+                @* Session Panel *@
+                <Panel Title="Sharing Your Screen">
+                    <SettingRow Title="Allow Control"
+                                Switch="Sharing.ControlAllowed"
+                                SwitchChanged="Sharing.SetControlAsync" />
+                    <MudDivider />
+                    <SettingRow Title="Sharing For">
+                        <MudText Typo="Typo.body2"
+                                 Class="mud-text-secondary tabular">
+                            @SharingFor
+                        </MudText>
+                    </SettingRow>
+                    <MudStack Row
+                              Justify="Justify.FlexEnd"
+                              Class="pt-3 pb-4">
+                        @* Stop Button *@
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Error"
+                                   StartIcon="@Icons.Material.Rounded.StopScreenShare"
+                                   OnClick="Sharing.StopAsync">
+                            Stop Sharing
+                        </MudButton>
+                    </MudStack>
+                </Panel>
+                break;
+            default:
+                @* Code Panel *@
+                <Panel Title="Your Code">
+                    @if (Sharing.Code is { } code && Sharing.State is ShareState.Waiting or ShareState.Asking)
+                    {
+                        <MudStack Row
+                                  AlignItems="AlignItems.Center"
+                                  Spacing="2"
+                                  Class="code-row">
+                            <MudText Class="session-code">@SessionCode.Format(code)</MudText>
+                            @* Copy Button *@
+                            <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                        Text="Copy Code"
+                                        OnClick="() => CopyCode(code)" />
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <Loading Class="code-row" />
+                    }
+                    <MudText Typo="Typo.body2"
+                             Class="mud-text-secondary pb-4">
+                        Read it to the person who helps you, it works once
+                    </MudText>
+                </Panel>
+                break;
+        }
+        @if (Sharing.State != ShareState.Live)
+        {
+            <Notice Text="Banks, shops and the police never call to ask for your code" />
+        }
+    </MudStack>
+</Header>

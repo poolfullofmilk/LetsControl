@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Stage</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; cursor: default; user-select: none; }
+    body {
+        font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+        background:
+            radial-gradient(ellipse 60% 70% at 72% 62%, rgba(61, 139, 253, 0.55), transparent 70%),
+            radial-gradient(ellipse 50% 60% at 30% 80%, rgba(124, 92, 230, 0.45), transparent 70%),
+            linear-gradient(160deg, #0d1424, #111c35 55%, #0b1120);
+    }
+    .card {
+        position: absolute; left: 72px; top: 300px; width: 380px;
+        padding: 20px 24px; border-radius: 12px; background: #202020; color: rgba(255,255,255,0.9);
+        box-shadow: 0 2px 6px -2px rgba(0,0,0,0.3), 0 16px 48px -12px rgba(0,0,0,0.6);
+    }
+    .title { font-size: 20px; font-weight: 600; margin-bottom: 16px; }
+    .row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,0.08); }
+    .row .name { flex: 1; font-size: 14px; }
+    .row .state { font-size: 12px; color: rgba(255,255,255,0.55); }
+    .on .state { color: #6ccb5f; }
+    .switch { width: 40px; height: 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.6); position: relative; transition: background 120ms; }
+    .switch::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 6px; top: 3px; left: 4px; background: rgba(255,255,255,0.8); transition: left 120ms; }
+    .on .switch { background: #4cc2ff; border-color: #4cc2ff; }
+    .on .switch::after { left: 23px; background: #000; }
+</style>
+</head>
+<body>
+    <div class="card">
+        <div class="title">Wi-Fi</div>
+        <div class="row" id="wifi">
+            <div class="name">Office Wi-Fi<div class="state" id="state">Off</div></div>
+            <div class="switch" id="switch"></div>
+        </div>
+    </div>
+    <script>
+        const row = document.getElementById("wifi");
+        document.getElementById("switch").addEventListener("click", () => {
+            row.classList.toggle("on");
+            document.getElementById("state").textContent = row.classList.contains("on") ? "Connected" : "Off";
+        });
+    </script>
+</body>
+</html>

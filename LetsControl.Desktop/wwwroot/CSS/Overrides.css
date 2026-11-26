@@ -1,0 +1,277 @@
+/* Moved Inside The Window, Tooltips Still Point At Buttons */
+.mud-tooltip {
+    translate: var(--tip-shift, 0px) 0;
+}
+
+    .mud-tooltip.mud-tooltip-arrow::after {
+        translate: calc(-1 * var(--tip-shift, 0px)) 0;
+    }
+
+/* Clip Horizontally Only So Sticky Children Still Work */
+.mud-main-content {
+    min-height: 0 !important;
+    overflow-x: clip !important;
+}
+
+/* Dialogs Are Panels, Rounded And Lifted Like Them */
+.mud-dialog {
+    border-radius: var(--radius-panel) !important;
+    box-shadow: var(--mud-elevation-4);
+}
+
+    /* Raised Sections Keep Their Shadow Clear Of The Actions */
+    .mud-dialog .mud-dialog-content {
+        padding-bottom: 24px;
+    }
+
+    /* Actions Line Up With The Content's Edges */
+    .mud-dialog .mud-dialog-actions {
+        padding: 0 24px 24px;
+    }
+
+/* Snackbars Drop Like Panels, Not Material's Three Layers */
+.mud-snackbar {
+    box-shadow: var(--mud-elevation-4);
+}
+
+    /* Dark Like The Notices, Coloured By Severity */
+    .mud-snackbar[class*="mud-alert-filled-"] {
+        background-color: color-mix(in srgb, var(--severity) 16%, var(--mud-palette-surface));
+        color: var(--severity);
+    }
+
+        .mud-snackbar[class*="mud-alert-filled-"] .mud-snackbar-icon {
+            color: var(--severity);
+        }
+
+    .mud-snackbar.mud-alert-filled-success {
+        --severity: var(--mud-palette-success);
+    }
+
+    .mud-snackbar.mud-alert-filled-info {
+        --severity: var(--mud-palette-info);
+    }
+
+    .mud-snackbar.mud-alert-filled-warning {
+        --severity: var(--mud-palette-warning);
+    }
+
+    .mud-snackbar.mud-alert-filled-error {
+        --severity: var(--mud-palette-error);
+    }
+
+/* Chips Carry The Slightest Shadow, Icon Clear Of Text */
+.mud-chip {
+    border-radius: var(--radius-pill) !important;
+    box-shadow: var(--mud-elevation-1);
+}
+
+    .mud-chip .mud-chip-icon {
+        margin-inline-end: 6px;
+    }
+
+    /* The Record Dot Pulses Every Two Seconds In Three Steps */
+    .mud-chip.recording .mud-chip-icon {
+        animation: record-pulse 2s steps(1) infinite;
+    }
+
+/* Stepped, A Smooth Fade Cost 30% Of A Core */
+@keyframes record-pulse {
+    38% {
+        opacity: 0.8;
+    }
+
+    42% {
+        opacity: 0.6;
+    }
+
+    46% {
+        opacity: 0.45;
+    }
+
+    50% {
+        opacity: 0.3;
+    }
+
+    88% {
+        opacity: 0.45;
+    }
+
+    92% {
+        opacity: 0.6;
+    }
+
+    96% {
+        opacity: 0.8;
+    }
+}
+
+/* Switch Tracks Run Rounded Like Every Thin Bar */
+.mud-switch-track {
+    border-radius: var(--radius-pill) !important;
+}
+
+/* An Off Switch Keeps The Light Grey Labels Show */
+.mud-switch-base:not(.mud-checked) .mud-switch-thumb-medium {
+    background-color: var(--grip);
+}
+
+/* No Material Ripple, Buttons Fade Their Colour Instead */
+.mud-ripple-effect {
+    display: none !important;
+}
+
+.mud-button-root {
+    transition: background-color var(--quick), color var(--quick), opacity var(--quick);
+}
+
+/* Small Buttons Keep Their Padding, Not Their Smaller Text */
+:is(.mud-button-text-size-small, .mud-button-filled-size-small) {
+    font-size: var(--mud-typography-button-size);
+}
+
+/* Filled Buttons Take The Theme Shadow Instead Of Material's Own */
+.mud-button-filled,
+.mud-button-filled:hover,
+.mud-button-filled:focus-visible,
+.mud-button-filled:active,
+.mud-switch-button .mud-switch-thumb-medium {
+    box-shadow: var(--mud-elevation-1);
+}
+
+/* Blue Buttons, Picks And Info Alerts Are Tonal */
+.mud-button-filled.mud-button-filled-info:not(:disabled, .mud-disabled) {
+    background-color: var(--tonal-info);
+    color: var(--mud-palette-info);
+}
+
+    .mud-button-filled.mud-button-filled-info:not(:disabled, .mud-disabled):is(:hover, :focus-visible, :active) {
+        background-color: var(--tonal-info-hover);
+    }
+
+.mud-alert-text-info {
+    background-color: var(--tonal-info);
+}
+
+    .mud-alert-text-info,
+    .mud-alert-text-info .mud-alert-icon {
+        color: var(--mud-palette-info);
+    }
+
+/* Notices Fade In As They Arrive */
+.mud-alert {
+    animation: appear var(--fade);
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+        translate: 0 4px;
+    }
+}
+
+/* Pages Only Fade, Moving Could Add Scrollbars */
+.page > * {
+    animation: fade-in var(--fade);
+}
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+/* Quick Loads Show No Spinner */
+.mud-progress-circular .mud-progress-circular-svg {
+    animation: fade-in var(--fade) 300ms backwards;
+}
+
+/* When Windows Shows No Animations, Neither Does LetsControl */
+@media (prefers-reduced-motion: reduce) {
+    .mud-chip.recording .mud-chip-icon,
+    .mud-alert,
+    .page > *,
+    .remote video[data-ready] {
+        animation: none;
+    }
+
+    /* Still Hidden 300 Ms, Then Shown Without A Fade */
+    .mud-progress-circular .mud-progress-circular-svg {
+        animation-duration: 1ms;
+    }
+}
+
+/* Alerts Keep The Same 16 Px Edge As Buttons */
+.mud-alert.mud-alert-dense {
+    padding-inline: 16px;
+}
+
+/* Alerts Read At Body Size, Their Text Centred */
+.mud-alert .mud-alert-message {
+    flex: 1;
+    padding-inline: 28px;
+    font-size: var(--mud-typography-body2-size);
+    line-height: var(--mud-typography-body2-lineheight);
+    text-align: center;
+    text-wrap: balance;
+}
+
+    /* Icon Left, Text Centred In The Same Width */
+    .mud-alert .mud-alert-position {
+        position: relative;
+        align-items: center;
+    }
+
+    .mud-alert .mud-alert-icon {
+        position: absolute;
+        left: 0;
+        margin: 0;
+    }
+
+        .mud-alert .mud-alert-icon svg {
+            width: 20px;
+            height: 20px;
+        }
+
+/* Fields Sit Inset At Row Size, Blue Edge On Focus */
+.mud-input.mud-input-outlined {
+    min-height: var(--field-height);
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--inset-fill);
+    font-size: var(--mud-typography-body2-size);
+}
+
+    .mud-input.mud-input-outlined .mud-input-outlined-border,
+    .mud-input.mud-input-outlined.mud-disabled .mud-input-outlined-border {
+        border-color: transparent;
+    }
+
+    .mud-input.mud-input-outlined:focus-within .mud-input-outlined-border {
+        border-color: var(--mud-palette-info);
+    }
+
+/* The Navigation Marks Its Page Tonal And Darkens On Hover */
+.mud-navmenu.mud-navmenu-info .mud-nav-link.active:not(.mud-nav-link-disabled) {
+    background-color: var(--tonal-info);
+    color: var(--mud-palette-info);
+}
+
+    .mud-navmenu.mud-navmenu-info .mud-nav-link.active:not(.mud-nav-link-disabled):hover {
+        background-color: var(--tonal-info-hover);
+    }
+
+    .mud-navmenu.mud-navmenu-info .mud-nav-link.active:not(.mud-nav-link-disabled) .mud-nav-link-icon {
+        color: var(--mud-palette-info);
+    }
+
+.mud-navmenu .mud-nav-link:not(.active):hover {
+    background-color: var(--row-hover);
+}
+
+.mud-nav-link {
+    transition: background-color var(--quick), color var(--quick);
+}
+
+    .mud-nav-link .mud-nav-link-text {
+        font-weight: 500;
+    }

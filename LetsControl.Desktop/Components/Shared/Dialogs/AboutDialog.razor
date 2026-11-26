@@ -1,0 +1,28 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="About"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="4"
+                  AlignItems="AlignItems.Start">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.h5">@AppInfo.DisplayName</MudText>
+                <MudText Typo="Typo.body2"
+                         Class="mud-text-secondary">
+                    @($"{AppInfo.VersionText} · {AppInfo.Author}")
+                </MudText>
+            </MudStack>
+            <MudText Typo="Typo.body1">Lets someone you trust see and control your screen, only after you say yes</MudText>
+            @* Notices Button *@
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Info"
+                       StartIcon="@Icons.Material.Rounded.Description"
+                       OnClick="OpenNotices">
+                Third Party Notices
+            </MudButton>
+        </MudStack>
+    </DialogContent>
+
+</MudDialog>

@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net11.0-windows</TargetFramework>
+        <GenerateSupportedOSPlatformAttribute>false</GenerateSupportedOSPlatformAttribute>
+        <UseWPF>true</UseWPF>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <RootNamespace>LetsControl.Desktop</RootNamespace>
+        <ApplicationIcon>Icon.ico</ApplicationIcon>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+        <DebugType>embedded</DebugType>
+        <Description>Lets Someone You Trust See and Control Your Screen</Description>
+        <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
+        <Version>1.0.0</Version>
+        <AssemblyTitle>LetsControl</AssemblyTitle>
+        <Product>LetsControl</Product>
+        <Company>poolfullofmilk</Company>
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <AssemblyName>LetsControl_v$(Version)</AssemblyName>
+        <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+        <SelfContained>true</SelfContained>
+        <PublishSingleFile>true</PublishSingleFile>
+        <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <PublishReadyToRun>true</PublishReadyToRun>
+        <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
+    </PropertyGroup>
+    <Target
+        Name="BundleWebRoot"
+        BeforeTargets="_ComputeFilesToBundle"
+        DependsOnTargets="CopyStaticWebAssetsToPublishDirectory"
+    >
+        <ItemGroup>
+            <WebRootFile Include="$(PublishDir)wwwroot\**" />
+            <ResolvedFileToPublish
+                Include="@(WebRootFile)"
+                RelativePath="wwwroot\%(RecursiveDir)%(Filename)%(Extension)"
+            />
+        </ItemGroup>
+    </Target>
+    <Target Name="RemoveLooseWebRoot" AfterTargets="Publish">
+        <RemoveDir Directories="$(PublishDir)wwwroot" />
+        <Delete Files="$(PublishDir)$(AssemblyName).staticwebassets.endpoints.json" />
+    </Target>
+    <ItemGroup>
+        <Using Include="System.IO" />
+    </ItemGroup>
+    <ItemGroup>
+        <None
+            Include="..\THIRD-PARTY-NOTICES.txt"
+            Link="THIRD-PARTY-NOTICES.txt"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest"
+        />
+    </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="11.0.10" />
+        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+        <PackageReference Include="MudBlazor" Version="9.14.0" />
+        <PackageReference Include="NLog" Version="6.2.2" />
+    </ItemGroup>
+    <ItemGroup>
+        <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+            <_Parameter1>windows10.0.22000</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
+</Project>

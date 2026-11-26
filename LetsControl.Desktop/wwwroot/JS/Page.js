@@ -1,0 +1,48 @@
+// Escape Closes An Open Menu, Focus Returns To Its Button
+window.addEventListener(
+    "keydown",
+    (event) => {
+        if (event.key !== "Escape") return;
+        const activator = document.querySelector('.mud-menu :is(button, .mud-menu-activator)[aria-expanded="true"]');
+        if (!activator) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        activator.click();
+        activator.focus?.();
+    },
+    true
+);
+
+// Fine Lines Snap To Screen Pixels, Following Scale Changes
+const trackDevicePixel = () => {
+    const ratio = devicePixelRatio;
+    document.documentElement.style.setProperty("--device-pixel", `${1 / ratio}px`);
+    // A Narrow Range, The Ratio Is Rarely An Exact Decimal
+    matchMedia(`(min-resolution: ${ratio - 0.001}dppx) and (max-resolution: ${ratio + 0.001}dppx)`).addEventListener("change", trackDevicePixel, { once: true });
+};
+trackDevicePixel();
+
+// Tooltips Stay Inside The Window, Their Arrow On The Button
+(() => {
+    const margin = 8;
+    const keepInside = (tip) => {
+        // Layout Sizes, So The Opening Scale Never Misleads
+        const left = parseFloat(tip.style.left);
+        if (Number.isNaN(left)) return;
+        const right = left + tip.offsetWidth;
+        const shift = right > innerWidth - margin ? innerWidth - margin - right : left < margin ? margin - left : 0;
+        if (tip.style.getPropertyValue("--tip-shift") !== `${shift}px`) tip.style.setProperty("--tip-shift", `${shift}px`);
+    };
+    const observer = new MutationObserver((records) => {
+        for (const { target } of records) {
+            if (target instanceof HTMLElement && target.classList.contains("mud-tooltip") && target.classList.contains("mud-popover-open")) keepInside(target);
+        }
+    });
+    // Only The Popovers Are Watched, Never Their Busy Screen
+    const watch = () => {
+        const provider = document.querySelector(".mud-popover-provider");
+        if (!provider) return void setTimeout(watch, 500);
+        observer.observe(provider, { subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+    };
+    watch();
+})();

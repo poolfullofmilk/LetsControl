@@ -1,0 +1,10 @@
+@* Tooltip *@
+<MudTooltip Text="@Text"
+            RootClass="@RootClass"
+            Placement="Placement"
+            Disabled="@(Disabled || string.IsNullOrEmpty(Text))"
+            ShowOnFocus="false"
+            Delay="Delay"
+            Arrow>
+    @ChildContent
+</MudTooltip>
