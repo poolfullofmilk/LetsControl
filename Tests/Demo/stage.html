@@ -37,6 +37,8 @@
         </div>
     </div>
     <script>
+        // Laid Out For A 1080p Screen, Scaled To Any Other
+        document.body.style.zoom = innerWidth / 1536;
         const row = document.getElementById("wifi");
         document.getElementById("switch").addEventListener("click", () => {
             row.classList.toggle("on");

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace LetsControl.Desktop.Helpers;
+namespace LetsControl.Data.Helpers;
 
 public static class Formatter
 {

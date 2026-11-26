@@ -16,12 +16,4 @@ public partial class Tooltip
 
     [Parameter]
     public bool Disabled { get; set; }
-
-    // Most Tooltips Wrap One Button In A Row
-    [Parameter]
-    public string RootClass { get; set; } = "d-flex";
-
-    // A Hint Over A Large Surface Waits Before Showing
-    [Parameter]
-    public double Delay { get; set; }
 }

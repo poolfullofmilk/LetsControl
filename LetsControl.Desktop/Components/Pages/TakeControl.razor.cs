@@ -1,4 +1,6 @@
-using LetsControl.Desktop.Session;
+using LetsControl.Data.Enums;
+using LetsControl.Data.Helpers;
+using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -33,14 +35,25 @@ public partial class TakeControl : IDisposable
         }
     }
 
-    private Task ConnectAsync()
+    private async Task ConnectAsync()
     {
-        return Controlling.ConnectAsync(JavaScript, _code ?? "");
+        // A Code Works Once, So A Used One Is Cleared
+        if (await Controlling.ConnectAsync(JavaScript, _code ?? ""))
+        {
+            _code = null;
+        }
     }
 
     public void Dispose()
     {
         Controlling.Changed -= OnChanged;
+
+        // The Page Gone, Its Session Goes With It
+        if (Controlling.State != ControlState.Off)
+        {
+            _ = Controlling.StopAsync();
+        }
+
         GC.SuppressFinalize(this);
     }
 }

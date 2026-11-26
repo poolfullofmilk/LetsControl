@@ -1,19 +1,24 @@
 using System.Text.Json;
+using LetsControl.Data.Helpers;
+using LetsControl.Data.ViewModels;
 using NLog;
 
-namespace LetsControl.Desktop.Helpers;
-
-public sealed record WindowBounds(int Left, int Top, int Right, int Bottom, bool IsMaximized);
+namespace LetsControl.Services.Storage;
 
 public sealed record UserSettings(string? Server = null, WindowBounds? Window = null)
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
-    private static readonly string s_filePath = Path.Combine(AppInfo.DataDirectory, "settings.json");
+    private static readonly string s_filePath = Path.Combine(
+        AppInfo.DataDirectory,
+        "settings.json"
+    );
     private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
 
     // Your Own Relay From Settings, Else The One Built In
     public Uri ServerUri =>
-        Uri.TryCreate(Server, UriKind.Absolute, out var server) ? server : new Uri(AppInfo.DefaultServer);
+        Uri.TryCreate(Server, UriKind.Absolute, out var server)
+            ? server
+            : new Uri(AppInfo.DefaultServer);
 
     public static UserSettings Load()
     {
@@ -33,7 +38,7 @@ public sealed record UserSettings(string? Server = null, WindowBounds? Window = 
     {
         try
         {
-            // Written Whole Then Swapped In, A Crash Never Leaves Half A File
+            // Written Whole Then Swapped In, Never Half A File
             Directory.CreateDirectory(AppInfo.DataDirectory);
             var temporary = s_filePath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, s_json));

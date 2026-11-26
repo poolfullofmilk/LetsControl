@@ -4,11 +4,11 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using LetsControl.Desktop.Interop;
+using LetsControl.Data.Helpers;
+using LetsControl.Data.ViewModels;
 
 namespace LetsControl.Desktop;
 
-// Stays On The Shared Screen While A Session Runs, Never In The Helper's Picture
 public sealed partial class SessionBar : Window
 {
     private const int ExtendedStyle = -20;
@@ -22,9 +22,13 @@ public sealed partial class SessionBar : Window
     private static readonly nint s_topmost = -1;
 
 #if DEBUG
-    // Sandboxed Tests Photograph The Bar, Release Builds Always Keep It Out
-    private static readonly uint s_affinity =
-        Environment.GetEnvironmentVariable("LETSCONTROL_SHOW_BAR") is null ? ExcludeFromCapture : 0;
+    // Tests May Photograph The Bar, Release Builds Never
+    private static readonly uint s_affinity = Environment.GetEnvironmentVariable(
+        "LETSCONTROL_SHOW_BAR"
+    )
+        is null
+        ? ExcludeFromCapture
+        : 0;
 #else
     private static readonly uint s_affinity = ExcludeFromCapture;
 #endif
@@ -33,19 +37,26 @@ public sealed partial class SessionBar : Window
     private readonly Func<Task> _stop;
     private readonly Func<bool, Task> _setControl;
     private readonly Action _keep;
+    private readonly DateTimeOffset _since;
     private readonly Window _frame;
 
-    // Another Always On Top Window Never Hides The Bar For Longer Than This
-    private readonly DispatcherTimer _onTop = new() { Interval = TimeSpan.FromSeconds(1) };
+    // Each Second The Time Counts And Both Windows Rise Again
+    private readonly DispatcherTimer _everySecond = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _controlAllowed;
-    private bool _asking;
+    private bool _askingToKeep;
 
-    public SessionBar(ScreenBounds screen, Func<Task> stop, Func<bool, Task> setControl, Action keep)
+    public SessionBar(
+        ScreenBounds screen,
+        Func<Task> stop,
+        Func<bool, Task> setControl,
+        Action keep,
+        DateTimeOffset since
+    )
     {
         InitializeComponent();
-        (_screen, _stop, _setControl, _keep) = (screen, stop, setControl, keep);
+        (_screen, _stop, _setControl, _keep, _since) = (screen, stop, setControl, keep, since);
 
-        // A Red Frame Round The Whole Screen, Every Click Passing Through
+        // A Red Frame Round The Screen, Clicks Pass Through
         _frame = new Window
         {
             WindowStyle = WindowStyle.None,
@@ -57,57 +68,53 @@ public sealed partial class SessionBar : Window
             ShowActivated = false,
             Content = new Border
             {
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0xF6, 0x4E, 0x62)),
+                BorderBrush = (Brush)FindResource("LiveRed"),
                 BorderThickness = new Thickness(3),
             },
         };
         _frame.SourceInitialized += (_, _) =>
             Prepare(_frame, ClickThrough, screen.Left, screen.Top, screen.Width, screen.Height);
 
-        // Moved Onto A Monitor Of Another Scale, WPF Resizes It, So It Fits Again
+        // WPF Resizes It On Another Scale, So It Fits Again
         _frame.DpiChanged += (_, _) =>
             Place(_frame, screen.Left, screen.Top, screen.Width, screen.Height);
         SourceInitialized += (_, _) => Prepare(this, 0, screen.Left, screen.Top, 0, 0);
 
-        // Measured Only Once Shown On Its Screen, Then Again On Every Change
+        // Measured Once Shown On Its Screen, Then On Every Change
         ContentRendered += (_, _) => Centre();
         SizeChanged += (_, _) => Centre();
         DpiChanged += (_, _) => Centre();
-        _onTop.Tick += (_, _) =>
+        _everySecond.Tick += (_, _) =>
         {
+            ShowTime();
             Raise(_frame);
             Raise(this);
         };
     }
 
-    public void Update(bool controlAllowed)
+    public void Update(bool controlAllowed, bool askingToKeep)
     {
-        _controlAllowed = controlAllowed;
-        if (!_asking)
-        {
-            Message.Text = controlAllowed ? "They can control your screen" : "They can see your screen";
-            ActionButton.Content = controlAllowed ? "Take Back Control" : "Allow Control";
-        }
-
+        (_controlAllowed, _askingToKeep) = (controlAllowed, askingToKeep);
+        Message.Text =
+            askingToKeep ? "Sharing stops in a minute"
+            : controlAllowed ? "They can control your screen"
+            : "They can see your screen";
+        ActionButton.Content =
+            askingToKeep ? "Keep Sharing"
+            : controlAllowed ? "Take Back Control"
+            : "Allow Control";
+        ShowTime();
         if (!IsVisible)
         {
             _frame.Show();
             Show();
-            _onTop.Start();
+            _everySecond.Start();
         }
     }
 
-    public void AskToKeep()
+    private void ShowTime()
     {
-        _asking = true;
-        Message.Text = "Keep sharing? It stops in a minute";
-        ActionButton.Content = "Keep Sharing";
-    }
-
-    public void StopAsking()
-    {
-        _asking = false;
-        Update(_controlAllowed);
+        Time.Text = Formatter.FormatDuration(DateTimeOffset.Now - _since);
     }
 
     public static void KeepOutOfCaptures(Window window)
@@ -117,8 +124,7 @@ public sealed partial class SessionBar : Window
 
     public static unsafe void HideBrowserNotice(uint browserProcess)
     {
-        // Chromium Adds Its Own Sharing Bar Naming The Page's Address, 0.0.0.1, Beside This One:
-        // Hidden As Its Own Hide Button Would, The Frame And This Bar Already Say It All
+        // Chromium's Own Notice Names 0.0.0.1, Hidden Like Its Button
         var context = (browserProcess, new List<nint>());
         var handle = GCHandle.Alloc(context);
         try
@@ -145,7 +151,10 @@ public sealed partial class SessionBar : Window
         if (
             GetWindowThreadProcessId(window, out var process) != 0
             && process == browserProcess
-            && new string(title, 0, length).EndsWith(" is sharing your screen.", StringComparison.Ordinal)
+            && new string(title, 0, length).EndsWith(
+                " is sharing your screen.",
+                StringComparison.Ordinal
+            )
         )
         {
             found.Add(window);
@@ -156,14 +165,14 @@ public sealed partial class SessionBar : Window
 
     public new void Close()
     {
-        _onTop.Stop();
+        _everySecond.Stop();
         _frame.Close();
         base.Close();
     }
 
     private void OnAction(object sender, RoutedEventArgs eventArgs)
     {
-        if (_asking)
+        if (_askingToKeep)
         {
             _keep();
             return;
@@ -226,7 +235,7 @@ public sealed partial class SessionBar : Window
 
     private static void Place(Window window, int left, int top, int width, int height)
     {
-        // Screen Pixels, Topmost, Never Activated; No Size Keeps The Window's Own
+        // Topmost In Screen Pixels, No Size Keeps Its Own
         _ = SetWindowPos(
             new WindowInteropHelper(window).Handle,
             s_topmost,
@@ -265,7 +274,10 @@ public sealed partial class SessionBar : Window
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool EnumWindows(delegate* unmanaged<nint, nint, int> callback, nint state);
+    private static unsafe partial bool EnumWindows(
+        delegate* unmanaged<nint, nint, int> callback,
+        nint state
+    );
 
     [LibraryImport("user32.dll")]
     private static unsafe partial int GetWindowTextW(nint window, char* text, int length);

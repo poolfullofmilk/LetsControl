@@ -1,6 +1,6 @@
 using Microsoft.JSInterop;
 
-namespace LetsControl.Desktop.Interop;
+namespace LetsControl.Services.Session;
 
 public static class PageScript
 {

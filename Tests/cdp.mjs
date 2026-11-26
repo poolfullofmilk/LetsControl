@@ -1,9 +1,11 @@
-// Drives A Sandboxed LetsControl Page Over The DevTools Protocol
+// Drives A LetsControl Page Over The DevTools Protocol
 import fs from "node:fs";
 
-export async function connect(port) {
-    const targets = await (await fetch(`http://localhost:${port}/json`)).json();
-    const page = targets.find((target) => target.type === "page");
+export async function connect(address, url = "") {
+    // A Port Here, Or Another PC's Host And Port
+    const port = String(address).includes(":") ? address : `localhost:${address}`;
+    const targets = await (await fetch(`http://${port}/json`)).json();
+    const page = targets.find((target) => target.type === "page" && target.url.includes(url));
     const socket = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
     let next = 0;

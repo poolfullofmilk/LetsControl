@@ -48,7 +48,7 @@
 
             <MudSpacer />
 
-            @* Session Chip, Only While A Session Runs *@
+            @* Session Chip *@
             @if (SessionText is { } sessionText)
             {
                 <MudChip T="string"
@@ -68,7 +68,7 @@
         <MudStack Row
                   AlignItems="AlignItems.Start"
                   Spacing="6">
-            @* Navigation Panel, Away While Their Screen Fills The Window *@
+            @* Navigation Panel *@
             @if (!Controlling.IsBusy)
             {
                 <MudPaper Elevation="4"

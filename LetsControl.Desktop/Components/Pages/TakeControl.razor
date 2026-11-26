@@ -30,15 +30,17 @@
                             OnClick="Controlling.StopAsync" />
             </TitleContent>
             <ChildContent>
-                @* Their Screen, Keys And Pointer Go There While It Has Focus *@
+                @* Remote Screen *@
                 <MudElement HtmlTag="div"
                             Class="remote fill"
                             tabindex="0">
-                    <video id="remote-screen"
-                           autoplay
-                           muted
-                           playsinline
-                           disablepictureinpicture></video>
+                    <MudElement HtmlTag="video"
+                                id="remote-screen"
+                                autoplay
+                                muted
+                                playsinline
+                                disablepictureinpicture
+                                aria-label="Their Screen" />
                     @if (Controlling.State == ControlState.Starting)
                     {
                         <Loading Class="centred-spinner" />
@@ -67,7 +69,7 @@ else
                                   Margin="Margin.Dense"
                                   Immediate
                                   AutoFocus
-                                  MaxLength="11"
+                                  MaxLength="20"
                                   InputMode="InputMode.numeric"
                                   Disabled="@(Controlling.State != ControlState.Off)"
                                   OnKeyDown="OnKeyDownAsync"

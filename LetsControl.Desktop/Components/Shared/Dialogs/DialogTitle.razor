@@ -6,11 +6,8 @@
              Class="flex-grow-1">
         @Text
     </MudText>
-    @if (Closable)
-    {
-        @* Close Button *@
-        <IconButton Icon="@Icons.Material.Rounded.Close"
-                    Text="Close"
-                    OnClick="() => Dialog.Cancel()" />
-    }
+    @* Close Button *@
+    <IconButton Icon="@Icons.Material.Rounded.Close"
+                Text="Close"
+                OnClick="() => Dialog.Cancel()" />
 </MudStack>

@@ -1,24 +1,15 @@
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json;
-using LetsControl.Desktop.Helpers;
-using LetsControl.Desktop.Interop;
+using LetsControl.Data.Enums;
+using LetsControl.Data.Helpers;
+using LetsControl.Services.Storage;
 using Microsoft.JSInterop;
-using MudBlazor;
 using NLog;
 
-namespace LetsControl.Desktop.Session;
+namespace LetsControl.Services.Session;
 
-public enum ControlState
-{
-    Off,
-    Connecting,
-    Waiting,
-    Starting,
-    Live,
-}
-
-// The Helper's Side: Their Code, Their Yes, Then Their Screen Until Someone Stops
 public sealed class Controlling
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -37,54 +28,70 @@ public sealed class Controlling
     public event Action? Changed;
 
     // A Line For The Snackbar, Shown By The Layout
-    public event Action<string, Severity>? Said;
+    public event Action<string, NoticeLevel>? Said;
 
     public bool IsBusy => State is ControlState.Starting or ControlState.Live;
 
-    public async Task ConnectAsync(IJSRuntime page, string typed)
+    public async Task<bool> ConnectAsync(IJSRuntime page, string typed)
     {
         if (State != ControlState.Off)
         {
-            return;
+            return false;
         }
 
         if (SessionCode.RoomOf(typed) is not { } room)
         {
-            Said?.Invoke("Enter all 9 digits of their code", Severity.Warning);
-            return;
+            Say("Enter all 9 digits of their code", NoticeLevel.Warning);
+            return false;
         }
 
         _page = page;
         _stop = new CancellationTokenSource();
         var stop = _stop.Token;
         using var self = DotNetObjectReference.Create(this);
+        var used = false;
         try
         {
             Set(ControlState.Connecting);
             await using var peer = await Peer.JoinAsync(UserSettings.Load().ServerUri, room, stop);
+
+            // Joined, The Relay Never Lets Anyone Use This Code Again
+            used = true;
             await peer.VerifyAsync(SessionCode.Digits(typed), isSharer: false, stop);
 
             // Their Yes Or No, However Long They Think
             Set(ControlState.Waiting);
             var answer = await peer.ReceiveAsync(stop);
             if (
-                answer.GetProperty("t").GetString() != "answer"
+                answer.GetProperty("kind").GetString() != "answer"
                 || !answer.GetProperty("allowed").GetBoolean()
             )
             {
-                Said?.Invoke("They chose not to share their screen", Severity.Info);
-                return;
+                Say("They chose not to share their screen", NoticeLevel.Info);
+                return true;
             }
 
             ControlAllowed = answer.GetProperty("control").GetBoolean();
             _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var offered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
             _peer = peer;
             Set(ControlState.Starting);
-            await page.InvokeVoidAsync("letsControl.view", stop, self, peer.IceServers, ControlAllowed);
-            var signals = ForwardSignalsAsync(peer, _ended, stop);
+            await page.InvokeVoidAsync(
+                "letsControl.view",
+                stop,
+                self,
+                peer.IceServers,
+                ControlAllowed
+            );
+            _ = ForwardSignalsAsync(peer, _ended, offered, stop);
 
-            // Connected Within Half A Minute, Or Not At All
+            // They May Still Be Picking A Screen, However Long
+            await Task.WhenAny(offered.Task, _ended.Task).WaitAsync(stop);
+
+            // Then Connected Within Half A Minute, Or Not At All
             var connecting = await Task.WhenAny(
                 _connected.Task,
                 _ended.Task,
@@ -92,24 +99,42 @@ public sealed class Controlling
             );
             if (connecting != _connected.Task)
             {
-                Said?.Invoke(
-                    _ended.Task.IsCompleted
-                        ? "They stopped before the session started"
-                        : "Could not connect, check the internet on both PCs",
-                    Severity.Warning
-                );
-                return;
+                // Disconnect Pressed Meanwhile Needs No Message
+                if (
+                    !stop.IsCancellationRequested
+                    && _ended.Task is not { IsCompletedSuccessfully: true, Result: "stopped" }
+                )
+                {
+                    Say(
+                        _ended.Task.IsCompleted
+                            ? "They stopped before the session started"
+                            : "Could not connect, check the internet on both PCs",
+                        NoticeLevel.Warning
+                    );
+                }
+
+                return true;
             }
 
-            // Live, The Relay Steps Out And The Two PCs Talk Directly
+            // The Relay Link Stays Open, Late Candidates Still Pass
             Set(ControlState.Live);
-            _peer = null;
-            await peer.DisposeAsync();
-            await signals;
-            s_logger.Info(ControlAllowed ? "Controlling A Screen" : "Viewing A Screen");
+            s_logger.Info(
+                ControlAllowed ? "Started Controlling A Screen" : "Started Viewing A Screen"
+            );
             var reason = await _ended.Task.WaitAsync(stop);
-            s_logger.Info($"Session Ended, {reason}");
-            Said?.Invoke(reason == "stopped" ? "You disconnected" : "They stopped sharing", Severity.Info);
+            s_logger.Info($"Ended The Session, {reason}");
+
+            // Your Own Disconnect Needs No Message
+            if (reason == "stopped")
+            {
+                return true;
+            }
+
+            var (text, level) =
+                reason == "lost"
+                    ? ("Lost the connection, check the internet on both PCs", NoticeLevel.Warning)
+                    : ("They stopped sharing", NoticeLevel.Info);
+            Say(text, level);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -117,28 +142,34 @@ public sealed class Controlling
         }
         catch (NoRoomException)
         {
-            Said?.Invoke("Nobody is waiting with this code, ask them to read it again", Severity.Warning);
+            Say("Nobody is waiting with this code, ask them to read it again", NoticeLevel.Warning);
+        }
+        catch (TooManyTriesException)
+        {
+            Say("Too many tries, wait a minute and try again", NoticeLevel.Warning);
         }
         catch (WrongCodeException)
         {
             // Their App Burns That Code And Shows A New One
             s_logger.Warn("Entered A Wrong Code");
-            Said?.Invoke("Wrong code, ask them for the new one on their screen", Severity.Warning);
+            Say("Wrong code, ask them for the new one on their screen", NoticeLevel.Warning);
         }
         catch (RelayClosedException)
         {
-            Said?.Invoke("They closed LetsControl before answering", Severity.Info);
+            Say("They closed LetsControl before answering", NoticeLevel.Info);
         }
         catch (Exception exception) when (IsOffline(exception))
         {
-            s_logger.Warn($"Relay Unreachable, {exception.GetType().Name}: {exception.Message}");
-            Said?.Invoke("Could not reach the server, check your internet", Severity.Error);
+            s_logger.Warn(
+                $"Failed To Reach The Relay, {exception.GetBaseException().GetType().Name}"
+            );
+            Say("Could not reach the server, check your internet", NoticeLevel.Error);
         }
         catch (Exception exception)
         {
-            // Anything Unexpected Is Logged, The Page Goes Back To The Code
+            // Anything Unexpected Is Logged, The Page Returns To The Code
             s_logger.Error(exception, "Failed To View");
-            Said?.Invoke("Could not show their screen, try again", Severity.Error);
+            Say("Could not show their screen, try again", NoticeLevel.Error);
         }
         finally
         {
@@ -153,23 +184,32 @@ public sealed class Controlling
             ControlAllowed = false;
             Set(ControlState.Off);
         }
+
+        return used;
     }
 
     public async Task StopAsync()
     {
         if (IsBusy && _page is not null)
         {
-            // Goodbye Goes Out Before The Session Ends
+            // Goodbye Goes Out, Then The Session Ends As Stopped
             await _page.CallAsync("letsControl.stop");
+            _ended?.TrySetResult("stopped");
+            return;
         }
 
         _stop?.Cancel();
     }
 
+    public Task FullScreenAsync()
+    {
+        return _page?.CallAsync("letsControl.fullScreen") ?? Task.CompletedTask;
+    }
+
     [JSInvokable]
     public Task OnSignal(string signal)
     {
-        return _peer?.SendAsync(new { t = "signal", d = signal }) ?? Task.CompletedTask;
+        return _peer?.SendAsync(new { kind = "signal", data = signal }) ?? Task.CompletedTask;
     }
 
     [JSInvokable]
@@ -193,21 +233,14 @@ public sealed class Controlling
         }
 
         ControlAllowed = allowed;
-        Said?.Invoke(
-            allowed ? "They gave you control" : "They took back control",
-            Severity.Info
-        );
+        Say(allowed ? "They gave you control" : "They took back control", NoticeLevel.Info);
         Changed?.Invoke();
-    }
-
-    public Task FullScreenAsync()
-    {
-        return _page?.CallAsync("letsControl.fullScreen") ?? Task.CompletedTask;
     }
 
     private async Task ForwardSignalsAsync(
         Peer peer,
         TaskCompletionSource<string> ended,
+        TaskCompletionSource offered,
         CancellationToken stop
     )
     {
@@ -218,24 +251,32 @@ public sealed class Controlling
             {
                 var message = await peer.ReceiveAsync(stop);
                 if (
-                    message.GetProperty("t").GetString() == "signal"
-                    && message.GetProperty("d").GetString() is { } signal
+                    message.GetProperty("kind").GetString() == "signal"
+                    && message.GetProperty("data").GetString() is { } signal
                     && _page is not null
                 )
                 {
+                    offered.TrySetResult();
                     await _page.CallAsync("letsControl.signal", signal);
                 }
             }
         }
         catch (Exception exception)
         {
-            // Whatever Stopped It, Before The Session Runs The Sharer Is Gone
+            // Gone Before It Runs, Or The Relay Restarting Mid Session
             s_logger.Debug($"Stopped Forwarding Signals, {exception.GetType().Name}");
             if (State != ControlState.Live)
             {
                 ended.TrySetResult("left");
             }
         }
+    }
+
+    private void Say(string text, NoticeLevel level)
+    {
+        // What The Person Saw, So A Report Can Be Answered
+        s_logger.Info($"Said \"{text}\"");
+        Said?.Invoke(text, level);
     }
 
     private void Set(ControlState state)
@@ -256,6 +297,6 @@ public sealed class Controlling
                 or InvalidOperationException
                 or InsecureServerException
                 or OperationCanceledException
-                or System.Security.Cryptography.CryptographicException;
+                or CryptographicException;
     }
 }

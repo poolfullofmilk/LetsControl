@@ -1,11 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using LetsControl.Data.ViewModels;
 
-namespace LetsControl.Desktop.Interop;
-
-// A Monitor In Screen Pixels, Where The Virtual Desktop Places It
-public readonly record struct ScreenBounds(string Device, int Left, int Top, int Width, int Height);
+namespace LetsControl.Services.Input;
 
 public static unsafe partial class ScreenMap
 {
@@ -16,7 +14,7 @@ public static unsafe partial class ScreenMap
 
     public static ScreenBounds Find(string? trackId, int width, int height)
     {
-        // Chromium Names A Captured Monitor screen:N:0, N Being Its EnumDisplayDevices Index
+        // Chromium's Track Label Holds The EnumDisplayDevices Index
         var parts = trackId?.Split(':') ?? [];
         var device =
             parts is ["screen", var number, ..]
@@ -33,17 +31,19 @@ public static unsafe partial class ScreenMap
         int height
     )
     {
-        // Its Own Device When The Size Agrees, Else The One Monitor Of That Size, Else The Main One
+        // The Name Unless Another Monitor Has The Size, Else Main
         bool Fits(ScreenBounds screen) =>
             (screen.Width == width && screen.Height == height)
             || (screen.Width == height && screen.Height == width);
         var sized = monitors.Where(Fits).ToList();
-        return monitors.FirstOrDefault(screen => screen.Device == device && Fits(screen)) is { Width: > 0 } named
-                ? named
+        var named = monitors.FirstOrDefault(screen => screen.Device == device);
+        return named.Width > 0 && (Fits(named) || sized.Count == 0) ? named
             : sized.Count == 1 ? sized[0]
-            : monitors.FirstOrDefault(screen => screen.Left == 0 && screen.Top == 0) is { Width: > 0 } main
+            : monitors.FirstOrDefault(screen => screen.Left == 0 && screen.Top == 0)
+                is { Width: > 0 } main
                 ? main
-            : monitors.FirstOrDefault();
+            : monitors.Count > 0 ? monitors[0]
+            : default;
     }
 
     private static string? DeviceAt(uint index)
@@ -100,6 +100,8 @@ public static unsafe partial class ScreenMap
             && Pick(screens, @"\\.\DISPLAY9", 2560, 1440) == wide
             && Pick(screens, @"\\.\DISPLAY3", 1920, 1080) == main
             && Pick(screens, null, 1080, 1920) == main
+            && Pick(screens, @"\\.\DISPLAY3", 2560, 2560) == wide
+            && Pick(screens, @"\\.\DISPLAY2", 2560, 2560) == left
             && Pick([], @"\\.\DISPLAY1", 1920, 1080) == default;
     }
 

@@ -6,8 +6,8 @@
 - Someone you trust sees your screen, and controls it only if you allow it
 - One 9 digit code you read out, nothing to sign up for, nothing left running afterwards
 - You say yes every time: View Only or Allow Control, and you can take control back at any moment
-- A red frame and a bar show while your screen is shared, with Stop Sharing one click away
-- Fast and sharp: the two PCs talk directly, in Full HD at 30 frames a second
+- A red frame and a bar with the time show while your screen is shared, with Stop Sharing one click away
+- Fast and sharp: the two PCs talk directly, at your screen's own resolution and 60 frames a second
 
 ## Quick start
 1. Both people open LetsControl
@@ -22,4 +22,5 @@
 ## Technical details
 - .NET 11, WPF, Blazor and MudBlazor in one self-contained exe, with WebRTC inside WebView2
 - The code is checked with J-PAKE, so the relay server can neither read nor take over a session
+- Video and input go straight between the two PCs, encrypted end to end, in AV1
 - MIT licensed, see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)

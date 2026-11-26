@@ -2,19 +2,15 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
 
-namespace LetsControl.Desktop.Session;
+namespace LetsControl.Services.Session;
 
-// Nobody Waits With This Code, Or Someone Already Tried It
 public sealed class NoRoomException() : Exception("No Room");
 
-// The Relay Ended The Link: The Code Expired, Or The Other Side Left
-public sealed class RelayClosedException(string? reason) : Exception($"Relay Closed {reason}")
-{
-    public bool Expired => reason == "Expired";
-}
+public sealed class RelayClosedException(string? reason) : Exception($"Relay Closed {reason}");
 
-// Beyond This PC And Its Network The Relay Must Use TLS
 public sealed class InsecureServerException() : Exception("Insecure Server");
+
+public sealed class TooManyTriesException() : Exception("Too Many Tries");
 
 public sealed class Peer : IAsyncDisposable
 {
@@ -35,26 +31,30 @@ public sealed class Peer : IAsyncDisposable
 
     public string Room { get; private set; } = "";
 
-    // The Relay's STUN And TURN Servers, Handed To The Page As They Came
+    // The Relay's STUN And TURN Servers, Passed To The Page
     public string IceServers { get; private set; } = "[]";
 
     public static async Task<Peer> HostAsync(Uri server, CancellationToken cancellation)
     {
         var peer = await ConnectAsync(server, "host", cancellation);
         var hello = await peer.ReceiveRelayAsync(cancellation);
-        peer.Room = hello.GetProperty("room").GetString() is { Length: >= 3 } room
+        peer.Room =
+            hello.GetProperty("room").GetString() is { Length: >= 3 } room
             && room.All(char.IsAsciiDigit)
-            ? room
-            : throw new InvalidDataException("Unexpected Room");
+                ? room
+                : throw new InvalidDataException("Unexpected Room");
         peer.IceServers = hello.GetProperty("ice").GetRawText();
         return peer;
     }
 
-    public static async Task<Peer> JoinAsync(Uri server, string room, CancellationToken cancellation)
+    public static async Task<Peer> JoinAsync(
+        Uri server,
+        string room,
+        CancellationToken cancellation
+    )
     {
         var peer = await ConnectAsync(server, "join/" + room, cancellation);
         var hello = await peer.ReceiveRelayAsync(cancellation);
-        peer.Room = room;
         peer.IceServers = hello.GetProperty("ice").GetRawText();
         return peer;
     }
@@ -70,7 +70,7 @@ public sealed class Peer : IAsyncDisposable
 
     public async Task VerifyAsync(string code, bool isSharer, CancellationToken cancellation)
     {
-        // Off The Window's Thread, The Big Number Maths Takes A Moment
+        // Off The Window's Thread, The Maths Takes A Moment
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(s_handshakeLimit);
         _channel = await Task.Run(
@@ -104,7 +104,9 @@ public sealed class Peer : IAsyncDisposable
     public async Task<JsonElement> ReceiveAsync(CancellationToken cancellation)
     {
         var channel = _channel ?? throw new InvalidOperationException("Not Verified");
-        using var document = JsonDocument.Parse(channel.Open(await ReceiveBytesAsync(cancellation)));
+        using var document = JsonDocument.Parse(
+            channel.Open(await ReceiveBytesAsync(cancellation))
+        );
         return document.RootElement.Clone();
     }
 
@@ -122,7 +124,11 @@ public sealed class Peer : IAsyncDisposable
             if (_socket.State == WebSocketState.Open)
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, limit.Token);
+                await _socket.CloseOutputAsync(
+                    WebSocketCloseStatus.NormalClosure,
+                    null,
+                    limit.Token
+                );
             }
         }
         catch (Exception exception)
@@ -136,9 +142,13 @@ public sealed class Peer : IAsyncDisposable
         _sending.Dispose();
     }
 
-    private static async Task<Peer> ConnectAsync(Uri server, string path, CancellationToken cancellation)
+    private static async Task<Peer> ConnectAsync(
+        Uri server,
+        string path,
+        CancellationToken cancellation
+    )
     {
-        // The Code Seals Everything, TLS Still Hides Who Talks To Whom Across The Internet
+        // Sealed Anyway, TLS Still Hides Who Talks To Whom
         if (server.Scheme != "wss" && !(server.Scheme == "ws" && IsNearby(server)))
         {
             throw new InsecureServerException();
@@ -151,13 +161,22 @@ public sealed class Peer : IAsyncDisposable
         limit.CancelAfter(s_connectLimit);
         try
         {
-            await socket.ConnectAsync(new Uri($"{server.AbsoluteUri.TrimEnd('/')}/{path}"), limit.Token);
+            await socket.ConnectAsync(
+                new Uri($"{server.AbsoluteUri.TrimEnd('/')}/{path}"),
+                limit.Token
+            );
             return new Peer(socket);
         }
         catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.NotFound)
         {
             socket.Dispose();
             throw new NoRoomException();
+        }
+        catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.TooManyRequests)
+        {
+            // The Relay Allows Few Joins A Minute From One Address
+            socket.Dispose();
+            throw new TooManyTriesException();
         }
         catch
         {
@@ -168,17 +187,20 @@ public sealed class Peer : IAsyncDisposable
 
     private static bool IsNearby(Uri server)
     {
-        // This PC Or A Private Network Address, Like A Relay On The Office LAN
+        // This PC Or A Private Address, Like An Office Relay
         return server.IsLoopback
             || (
                 IPAddress.TryParse(server.Host, out var address)
-                && address.GetAddressBytes() is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..]
+                && address.GetAddressBytes()
+                    is [10, ..]
+                        or [172, >= 16 and <= 31, ..]
+                        or [192, 168, ..]
             );
     }
 
     private async Task<JsonElement> ReceiveRelayAsync(CancellationToken cancellation)
     {
-        // The Relay Speaks In Text, The Other App Only In Sealed Binary
+        // The Relay Speaks Text, The Other App Sealed Binary
         var (type, message) = await ReceiveMessageAsync(cancellation);
         if (type != WebSocketMessageType.Text)
         {

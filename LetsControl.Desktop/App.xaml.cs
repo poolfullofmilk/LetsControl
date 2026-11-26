@@ -1,7 +1,7 @@
 using System.Windows;
-using LetsControl.Desktop.Helpers;
-using LetsControl.Desktop.Session;
+using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Theming;
+using LetsControl.Services.Session;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using MudBlazor;
@@ -41,7 +41,7 @@ public partial class App : Application
             LogManager.Shutdown();
         };
 
-        // A Second Launch Shows The First Window, Two Would Fight Over One Screen
+        // A Second Launch Shows The First Window Instead
         _showSignal = new EventWaitHandle(
             false,
             EventResetMode.AutoReset,
@@ -98,7 +98,10 @@ public partial class App : Application
             configuration.SnackbarConfiguration.WarningIcon = Icons.Material.Rounded.Warning;
             configuration.SnackbarConfiguration.InfoIcon = AppTheme.InfoIcon;
             configuration.SnackbarConfiguration.ErrorIcon = Icons.Material.Rounded.Error;
-            configuration.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.BottomRight;
+            configuration.SnackbarConfiguration.PositionClass = Defaults
+                .Classes
+                .Position
+                .BottomRight;
 
             // Slightly See-Through With A Quick Fade
             configuration.SnackbarConfiguration.MaximumOpacity = 90;
@@ -106,8 +109,6 @@ public partial class App : Application
             configuration.SnackbarConfiguration.HideTransitionDuration = 150;
         });
 
-        // Tooltips Wait A Moment Before Showing
-        MudGlobal.TooltipDefaults.Delay = TimeSpan.FromMilliseconds(300);
         var sharing = new Sharing();
         var controlling = new Controlling();
         services.AddSingleton(sharing);
@@ -129,7 +130,9 @@ public partial class App : Application
     {
         try
         {
-            return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+            return !string.IsNullOrEmpty(
+                CoreWebView2Environment.GetAvailableBrowserVersionString()
+            );
         }
         catch (WebView2RuntimeNotFoundException)
         {

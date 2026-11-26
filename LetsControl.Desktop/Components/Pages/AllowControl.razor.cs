@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using LetsControl.Data.Enums;
 using LetsControl.Desktop.Components.Shared.Dialogs;
-using LetsControl.Desktop.Helpers;
-using LetsControl.Desktop.Session;
+using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -27,10 +27,6 @@ public partial class AllowControl : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private IDialogReference? _question;
     private bool _asking;
-    private Timer? _clock;
-
-    private string SharingFor =>
-        Formatter.FormatDuration(DateTimeOffset.Now - (Sharing.LiveSince ?? DateTimeOffset.Now));
 
     protected override void OnInitialized()
     {
@@ -51,18 +47,7 @@ public partial class AllowControl : IDisposable
         {
             StateHasChanged();
 
-            // Sharing For Counts Up Each Second, Only While Sharing
-            if (Sharing.State == ShareState.Live)
-            {
-                _clock ??= new Timer(_ => InvokeAsync(StateHasChanged), null, 1000, 1000);
-            }
-            else
-            {
-                _clock?.Dispose();
-                _clock = null;
-            }
-
-            // Answered Elsewhere, Unanswered Too Long Or Its Helper Gone, It Closes
+            // Answered, Timed Out Or Its Helper Gone, It Closes
             if (Sharing.State != ShareState.Asking)
             {
                 _question?.Close();
@@ -96,7 +81,6 @@ public partial class AllowControl : IDisposable
     {
         Sharing.Changed -= OnChanged;
         _stop.Cancel();
-        _clock?.Dispose();
         _question?.Close();
         GC.SuppressFinalize(this);
     }

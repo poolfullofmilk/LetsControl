@@ -5,8 +5,6 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <InvariantGlobalization>true</InvariantGlobalization>
         <DebugType>embedded</DebugType>
-        <Version>1.0.0</Version>
-        <!-- dotnet publish /t:PublishContainer Builds The Image, No Dockerfile -->
-        <ContainerRepository>letscontrol-relay</ContainerRepository>
+        <Version>1.0</Version>
     </PropertyGroup>
 </Project>

@@ -1,4 +1,4 @@
-# Grabs The Sharing PC's Screen About Ten Times A Second, With The Pointer's Place, Until A Stop File Appears
+# Grabs The Sharing Screen Ten Times A Second Until Stopped
 import ctypes
 import json
 import os

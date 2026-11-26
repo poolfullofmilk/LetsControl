@@ -6,14 +6,13 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 
-// The Relay Pairs Two Apps By Room And Passes Their Sealed Messages Along.
-// It Never Sees The Code's Secret Digits, So It Cannot Read Or Change A Session.
+// Pairs Two Apps By Room, Never Seeing The Secret Digits
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // Joining Is A Guess At A Room, So Each Address Gets Few
+    // A Join Guesses A Room, So Each Address Gets Few
     options.AddPolicy("join", context => PerAddress(context, 10));
     options.AddPolicy("host", context => PerAddress(context, 30));
 });
@@ -47,13 +46,13 @@ static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute)
 
 internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger)
 {
-    // A Code Waits This Long For Its Helper, Then The App Shows A New One
+    // A Code Waits This Long, Then The App Shows Another
     private static readonly TimeSpan s_waitLimit = TimeSpan.FromMinutes(30);
 
     // Signaling Is A Few Kilobytes, Nothing Bigger Passes
     private const int MaxMessage = 64 * 1024;
 
-    // TURN Passwords Last A Working Day, Sessions Run Longer Than Codes Wait
+    // TURN Passwords Last A Working Day, Longer Than Any Session
     private static readonly TimeSpan s_turnLifetime = TimeSpan.FromHours(12);
 
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
@@ -76,16 +75,21 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
 
         try
         {
-            logger.LogInformation("Opened A Room, {Count} Open", _rooms.Count);
+            LogRooms("Opened");
             await SendAsync(host, new { room = id, ice = IceFor(id) });
 
             // Unpaired After The Limit, The Code Expires
             using var expiry = new Timer(
                 _ =>
                 {
-                    if (room.Viewer is null)
+                    // Taken Here, So A Join Never Races The Close
+                    if (Interlocked.Exchange(ref room.Taken, 1) == 0)
                     {
-                        _ = host.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Expired", default);
+                        _ = host.CloseOutputAsync(
+                            WebSocketCloseStatus.NormalClosure,
+                            "Expired",
+                            default
+                        );
                     }
                 },
                 null,
@@ -93,7 +97,7 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
                 Timeout.InfiniteTimeSpan
             );
 
-            // Everything The Host Sends Goes To Its Viewer, Nothing Before One Joins
+            // The Host's Messages Go To Its Viewer, Once One Joined
             await ForwardAsync(host, () => room.Viewer, context.RequestAborted);
         }
         catch (Exception exception) when (IsDisconnect(exception))
@@ -104,13 +108,22 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
         {
             _rooms.TryRemove(new KeyValuePair<string, Room>(id, room));
             await EndAsync(room.Viewer);
-            logger.LogInformation("Closed A Room, {Count} Open", _rooms.Count);
+            LogRooms("Closed");
+        }
+    }
+
+    private void LogRooms(string change)
+    {
+        // Counts Only, Never A Room Or An Address
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("{Change} A Room, {Count} Open", change, _rooms.Count);
         }
     }
 
     public async Task JoinAsync(HttpContext context, string room)
     {
-        // A Room Takes One Join Ever, So A Code Allows One Guess
+        // One Join Per Room Ever, So One Guess Per Code
         if (
             !context.WebSockets.IsWebSocketRequest
             || !_rooms.TryGetValue(room, out var waiting)
@@ -142,10 +155,12 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
 
     private string? Allocate(Room room)
     {
-        // Ponytail: 900 Rooms, Add A Digit If One Relay Ever Holds That Many
+        // Ponytail: 900 Rooms, Add A Digit If Ever Full
         for (var attempt = 0; attempt < 64; attempt++)
         {
-            var id = RandomNumberGenerator.GetInt32(100, 1000).ToString(CultureInfo.InvariantCulture);
+            var id = RandomNumberGenerator
+                .GetInt32(100, 1000)
+                .ToString(CultureInfo.InvariantCulture);
             if (_rooms.TryAdd(id, room))
             {
                 return id;
@@ -157,20 +172,24 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
 
     private object[] IceFor(string room)
     {
-        // TURN's Shared Secret Signs Short Lived Passwords, The Relay Keeps No List
-        var username =
-            $"{DateTimeOffset.UtcNow.Add(s_turnLifetime).ToUnixTimeSeconds()}:{room}";
-        var password =
-            turnSecret is null
-                ? null
-                : Convert.ToBase64String(
-                    HMACSHA1.HashData(turnSecret, Encoding.UTF8.GetBytes(username))
-                );
+        // A Shared Secret Signs Short Lived TURN Passwords, No List
+        var username = $"{DateTimeOffset.UtcNow.Add(s_turnLifetime).ToUnixTimeSeconds()}:{room}";
+        var password = turnSecret is null
+            ? null
+            : Convert.ToBase64String(
+                HMACSHA1.HashData(turnSecret, Encoding.UTF8.GetBytes(username))
+            );
         return
         [
             .. iceUrls.Select(url =>
                 url.StartsWith("turn", StringComparison.OrdinalIgnoreCase) && password is not null
-                    ? (object)new { urls = url, username, credential = password }
+                    ? (object)
+                        new
+                        {
+                            urls = url,
+                            username,
+                            credential = password,
+                        }
                     : new { urls = url }
             ),
         ];
@@ -209,11 +228,12 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, ILogger logger
                 return;
             }
 
+            // Never The Sender's Token, Its Last Word Still Arrives
             await peer.SendAsync(
                 buffer.AsMemory(0, length),
                 WebSocketMessageType.Binary,
                 true,
-                cancellation
+                default
             );
         }
     }

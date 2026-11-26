@@ -1,37 +1,18 @@
 using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text.Json;
-using System.Windows;
-using LetsControl.Desktop.Helpers;
-using LetsControl.Desktop.Interop;
+using LetsControl.Data.Enums;
+using LetsControl.Data.Helpers;
+using LetsControl.Data.ViewModels;
+using LetsControl.Services.Input;
+using LetsControl.Services.Storage;
 using Microsoft.JSInterop;
-using MudBlazor;
 using NLog;
 
-namespace LetsControl.Desktop.Session;
+namespace LetsControl.Services.Session;
 
-public enum ShareState
-{
-    Off,
-    Connecting,
-    Offline,
-    Waiting,
-    Asking,
-    Starting,
-    Live,
-}
-
-public enum ShareAnswer
-{
-    Deny,
-    ViewOnly,
-    Control,
-}
-
-// The Screen The Page Captured, As Chromium Names And Sizes It
 public sealed record SharedScreen(string Id, int Width, int Height);
 
-// The Sharer's Side: A Code, Their Yes, Then The Screen Until Someone Stops
 public sealed class Sharing
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
@@ -42,15 +23,13 @@ public sealed class Sharing
     private static readonly TimeSpan s_connectLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_retryAfter = TimeSpan.FromSeconds(10);
 
-    // Every Half Hour The Sharer Says Whether To Go On, Like Chrome Remote Desktop
-    private static readonly TimeSpan s_checkEvery = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan s_checkAnswerTime = TimeSpan.FromMinutes(1);
+    // Every Half Hour The Sharer Confirms, Like Chrome Remote Desktop
+    private static readonly TimeSpan s_checkEvery = CheckTime(TimeSpan.FromMinutes(30));
+    private static readonly TimeSpan s_checkAnswerTime = CheckTime(TimeSpan.FromMinutes(1));
 
     private Task _running = Task.CompletedTask;
     private IJSRuntime? _page;
     private Peer? _peer;
-    private ScreenBounds _screen;
-    private SessionBar? _bar;
     private TaskCompletionSource<ShareAnswer>? _answer;
     private TaskCompletionSource<string>? _ended;
     private TaskCompletionSource? _connected;
@@ -63,13 +42,18 @@ public sealed class Sharing
 
     public bool ControlAllowed { get; private set; }
 
+    public bool AskingToKeep { get; private set; }
+
     public DateTimeOffset? LiveSince { get; private set; }
+
+    // The Monitor Being Shared, In Screen Pixels
+    public ScreenBounds Screen { get; private set; }
 
     // Raised After Every Change Of State, Code Or Control
     public event Action? Changed;
 
     // A Line For The Snackbar, Shown By The Layout
-    public event Action<string, Severity>? Said;
+    public event Action<string, NoticeLevel>? Said;
 
     // Captures Only Between The Sharer's Yes And The Session Starting
     public bool MayCapture => State == ShareState.Starting;
@@ -78,8 +62,7 @@ public sealed class Sharing
 
     public async Task RunAsync(IJSRuntime page, CancellationToken stop)
     {
-        // Runs While Allow Control Is Open, A Fresh Code After Every Session;
-        // Left And Opened Again Quickly, The New Run Waits For The Old One To Finish
+        // Opened Again Quickly, A New Run Waits For The Old
         var previous = _running;
         var running = new TaskCompletionSource();
         _running = running.Task;
@@ -92,47 +75,6 @@ public sealed class Sharing
         {
             running.SetResult();
         }
-    }
-
-    private async Task ServeUntilStoppedAsync(IJSRuntime page, CancellationToken stop)
-    {
-        _page = page;
-        using var self = DotNetObjectReference.Create(this);
-        while (!stop.IsCancellationRequested)
-        {
-            try
-            {
-                await ServeAsync(self, stop);
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested)
-            {
-                // The Page Closed
-            }
-            catch (Exception exception)
-            {
-                // The Relay Unreachable, Or Anything Unexpected: Logged, Then Tried Again
-                if (IsOffline(exception))
-                {
-                    s_logger.Warn($"Relay Unreachable, {exception.GetType().Name}: {exception.Message}");
-                }
-                else
-                {
-                    s_logger.Error(exception, "Failed To Share");
-                }
-
-                Code = null;
-                Set(ShareState.Offline);
-                _retry = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                await Task.WhenAny(_retry.Task, Task.Delay(s_retryAfter, stop));
-            }
-            finally
-            {
-                await EndAsync();
-            }
-        }
-
-        Code = null;
-        Set(ShareState.Off);
     }
 
     public void Answer(ShareAnswer answer)
@@ -176,13 +118,13 @@ public sealed class Sharing
 
         s_logger.Info(allowed ? "Allowed Control" : "Took Back Control");
         await CallAsync("letsControl.setControl", allowed);
-        Notify();
+        Changed?.Invoke();
     }
 
     [JSInvokable]
     public Task OnSignal(string signal)
     {
-        return _peer?.SendAsync(new { t = "signal", d = signal }) ?? Task.CompletedTask;
+        return _peer?.SendAsync(new { kind = "signal", data = signal }) ?? Task.CompletedTask;
     }
 
     [JSInvokable]
@@ -200,7 +142,7 @@ public sealed class Sharing
     [JSInvokable]
     public void OnWindowPicked()
     {
-        Said?.Invoke("Pick a whole screen so they can help you", Severity.Warning);
+        Say("Pick a whole screen so they can help you", NoticeLevel.Warning);
     }
 
     [JSInvokable]
@@ -216,13 +158,59 @@ public sealed class Sharing
         {
             if (JsonSerializer.Deserialize<RemoteInput>(message, s_json) is { } input)
             {
-                InputInjector.Apply(input, _screen);
+                InputInjector.Apply(input, Screen);
             }
         }
         catch (JsonException)
         {
             // Not Input, Ignored
         }
+    }
+
+    private async Task ServeUntilStoppedAsync(IJSRuntime page, CancellationToken stop)
+    {
+        _page = page;
+        using var self = DotNetObjectReference.Create(this);
+        while (!stop.IsCancellationRequested)
+        {
+            var failed = false;
+            try
+            {
+                await ServeAsync(self, stop);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                // The Page Closed
+            }
+            catch (Exception exception)
+            {
+                // Relay Unreachable, Or Anything Unexpected: Logged, Then Retried
+                failed = true;
+                if (IsOffline(exception))
+                {
+                    s_logger.Warn(
+                        $"Failed To Reach The Relay, {exception.GetBaseException().GetType().Name}"
+                    );
+                }
+                else
+                {
+                    s_logger.Error(exception, "Failed To Share");
+                }
+            }
+            finally
+            {
+                await EndAsync();
+            }
+
+            if (failed && !stop.IsCancellationRequested)
+            {
+                Set(ShareState.Offline);
+                _retry = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await Task.WhenAny(_retry.Task, Task.Delay(s_retryAfter, stop));
+            }
+        }
+
+        Set(ShareState.Off);
     }
 
     private async Task ServeAsync(DotNetObjectReference<Sharing> self, CancellationToken stop)
@@ -238,32 +226,40 @@ public sealed class Sharing
         }
         catch (RelayClosedException)
         {
-            // The Code Expired, Or Its Helper Left Before Proving It, A New One Follows
+            // The Code Expired, Or Its Helper Left Before Proving It
             return;
         }
         catch (WrongCodeException)
         {
-            // One Guess Per Code, So Someone Guessing Never Gets A Second
-            s_logger.Warn("Someone Entered A Wrong Code");
-            Said?.Invoke("Someone entered a wrong code, so you have a new one", Severity.Warning);
+            // One Guess Per Code, A Guesser Never Gets A Second
+            s_logger.Warn("Refused A Wrong Code");
+            Say("Someone entered a wrong code, so you have a new one", NoticeLevel.Warning);
             return;
         }
 
         _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var signals = ForwardSignalsAsync(peer, _ended, stop);
+        _ = ForwardSignalsAsync(peer, _ended, stop);
         var answer = await AskAsync(stop);
         if (answer == ShareAnswer.Deny)
         {
             if (!_ended.Task.IsCompleted)
             {
-                await peer.SendAsync(new { t = "answer", allowed = false }, stop);
+                await peer.SendAsync(new { kind = "answer", allowed = false }, stop);
             }
 
             return;
         }
 
         ControlAllowed = answer == ShareAnswer.Control;
-        await peer.SendAsync(new { t = "answer", allowed = true, control = ControlAllowed }, stop);
+        await peer.SendAsync(
+            new
+            {
+                kind = "answer",
+                allowed = true,
+                control = ControlAllowed,
+            },
+            stop
+        );
         s_logger.Info(ControlAllowed ? "Allowed A Helper To Control" : "Allowed A Helper To View");
         _peer = peer;
         _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -280,20 +276,20 @@ public sealed class Sharing
         }
         catch (JSException exception)
         {
-            // The Page Could Not Capture Or Offer, A Fresh Code Follows
+            // The Page Could Not Capture Or Offer, A Code Follows
             s_logger.Error(exception, "Failed To Share");
-            Said?.Invoke("Could not share your screen, try again", Severity.Error);
+            Say("Could not share your screen, try again", NoticeLevel.Error);
             return;
         }
 
         if (shared is null)
         {
-            Said?.Invoke("Nothing was shared", Severity.Info);
+            Say("Nothing was shared", NoticeLevel.Info);
             return;
         }
 
-        _screen = ScreenMap.Find(shared.Id, shared.Width, shared.Height);
-        s_logger.Info($"Sharing {shared.Id} At {shared.Width} x {shared.Height}, {_screen.Device}");
+        Screen = ScreenMap.Find(shared.Id, shared.Width, shared.Height);
+        s_logger.Info($"Shared {shared.Id} At {shared.Width} x {shared.Height}, {Screen}");
 
         // Connected Within Half A Minute, Or Not At All
         var connecting = await Task.WhenAny(
@@ -301,47 +297,47 @@ public sealed class Sharing
             _ended.Task,
             Task.Delay(s_connectLimit, stop)
         );
+        stop.ThrowIfCancellationRequested();
         if (connecting != _connected.Task)
         {
-            Said?.Invoke(
-                _ended.Task.IsCompleted
-                    ? "They left before the session started"
-                    : "Could not connect, check the internet on both PCs",
-                Severity.Warning
-            );
+            // Closing The Window Meanwhile Needs No Message
+            if (_ended.Task is not { IsCompletedSuccessfully: true, Result: "stopped" })
+            {
+                Say(
+                    _ended.Task.IsCompleted
+                        ? "They left before the session started"
+                        : "Could not connect, check the internet on both PCs",
+                    NoticeLevel.Warning
+                );
+            }
+
             return;
         }
 
-        // Live, The Relay Steps Out And The Two PCs Talk Directly
+        // The Relay Link Stays Open, Late Candidates Still Pass
         LiveSince = DateTimeOffset.Now;
         Set(ShareState.Live);
-        _peer = null;
-        await peer.DisposeAsync();
-        await signals;
-        ShowBar();
         var reason = await WatchAsync(stop);
-        s_logger.Info($"Session Ended, {reason}");
-        Said?.Invoke(
-            reason switch
-            {
-                "stopped" => "You stopped sharing",
-                "unanswered" => "Sharing stopped, nobody said to keep going",
-                _ => "The session ended",
-            },
-            Severity.Info
-        );
+        s_logger.Info($"Ended The Session, {reason}");
+        var (text, level) = reason switch
+        {
+            "stopped" => ("You stopped sharing", NoticeLevel.Info),
+            "unanswered" => ("Sharing stopped, nobody said to keep going", NoticeLevel.Info),
+            "lost" => ("Lost the connection, check the internet on both PCs", NoticeLevel.Warning),
+            _ => ("They disconnected", NoticeLevel.Info),
+        };
+        Say(text, level);
     }
 
     private async Task<ShareAnswer> AskAsync(CancellationToken stop)
     {
-        // The Page Shows The Question, The Window Comes Forward For It
+        // The Page Asks, The Window Comes Forward For It
         _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Set(ShareState.Asking);
-        (Application.Current.MainWindow as MainWindow)?.ShowInFront();
         var answered = await Task.WhenAny(_answer.Task, _ended!.Task, Task.Delay(s_askLimit, stop));
         if (answered == _ended.Task)
         {
-            Said?.Invoke("They left before you answered", Severity.Info);
+            Say("They left before you answered", NoticeLevel.Info);
         }
 
         _answer.TrySetResult(ShareAnswer.Deny);
@@ -350,19 +346,29 @@ public sealed class Sharing
 
     private async Task<string> WatchAsync(CancellationToken stop)
     {
-        // Ends On A Stop From Either Side, Or Half An Hour Without A Keep Sharing
+        // Either Side Stopping, Or Keep Sharing Left Unanswered
         var ended = _ended!.Task;
         while (true)
         {
-            if (await Task.WhenAny(ended, Task.Delay(s_checkEvery, stop)) == ended)
+            // The Page Gone Ends It Quietly, Never As Unanswered
+            var waited = await Task.WhenAny(ended, Task.Delay(s_checkEvery, stop));
+            stop.ThrowIfCancellationRequested();
+            if (waited == ended)
             {
                 return await ended;
             }
 
             _kept = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _bar?.AskToKeep();
-            var checking = await Task.WhenAny(_kept.Task, ended, Task.Delay(s_checkAnswerTime, stop));
-            _bar?.StopAsking();
+            AskingToKeep = true;
+            Changed?.Invoke();
+            var checking = await Task.WhenAny(
+                _kept.Task,
+                ended,
+                Task.Delay(s_checkAnswerTime, stop)
+            );
+            AskingToKeep = false;
+            Changed?.Invoke();
+            stop.ThrowIfCancellationRequested();
             if (checking == ended)
             {
                 return await ended;
@@ -389,8 +395,8 @@ public sealed class Sharing
             {
                 var message = await peer.ReceiveAsync(stop);
                 if (
-                    message.GetProperty("t").GetString() == "signal"
-                    && message.GetProperty("d").GetString() is { } signal
+                    message.GetProperty("kind").GetString() == "signal"
+                    && message.GetProperty("data").GetString() is { } signal
                 )
                 {
                     await CallAsync("letsControl.signal", signal);
@@ -399,7 +405,7 @@ public sealed class Sharing
         }
         catch (Exception exception)
         {
-            // Whatever Stopped It, Before The Session Runs The Helper Is Gone
+            // Gone Before It Runs, Or The Relay Restarting Mid Session
             s_logger.Debug($"Stopped Forwarding Signals, {exception.GetType().Name}");
             if (State != ShareState.Live)
             {
@@ -410,34 +416,18 @@ public sealed class Sharing
 
     private async Task EndAsync()
     {
-        var wasLive = State == ShareState.Live;
         if (IsBusy)
         {
             await CallAsync("letsControl.stop");
         }
 
         InputInjector.ReleaseAll();
-        _bar?.Close();
-        _bar = null;
         _peer = null;
+        Code = null;
         ControlAllowed = false;
+        AskingToKeep = false;
         LiveSince = null;
-        if (wasLive)
-        {
-            (Application.Current.MainWindow as MainWindow)?.ShowInFront();
-        }
-    }
-
-    private void ShowBar()
-    {
-        // A Frame And A Bar On The Shared Screen, Out Of The Picture The Helper Sees
-        _bar = new SessionBar(_screen, StopAsync, SetControlAsync, KeepSharing);
-        _bar.Update(ControlAllowed);
-        if (Application.Current.MainWindow is MainWindow window)
-        {
-            SessionBar.HideBrowserNotice(window.BrowserProcessId);
-            window.WindowState = WindowState.Minimized;
-        }
+        Set(ShareState.Connecting);
     }
 
     private async Task CallAsync(string function, params object?[] arguments)
@@ -448,16 +438,34 @@ public sealed class Sharing
         }
     }
 
+    private void Say(string text, NoticeLevel level)
+    {
+        // What The Person Saw, So A Report Can Be Answered
+        s_logger.Info($"Said \"{text}\"");
+        Said?.Invoke(text, level);
+    }
+
     private void Set(ShareState state)
     {
         State = state;
-        Notify();
+        Changed?.Invoke();
     }
 
-    private void Notify()
+    private static TimeSpan CheckTime(TimeSpan normal)
     {
-        _bar?.Update(ControlAllowed);
-        Changed?.Invoke();
+#if DEBUG
+        // Tests Shorten The Half Hour Check To Seconds
+        if (
+            int.TryParse(
+                Environment.GetEnvironmentVariable("LETSCONTROL_CHECK_SECONDS"),
+                out var seconds
+            )
+        )
+        {
+            return TimeSpan.FromSeconds(seconds);
+        }
+#endif
+        return normal;
     }
 
     private static bool IsOffline(Exception exception)
@@ -471,6 +479,7 @@ public sealed class Sharing
                 or KeyNotFoundException
                 or RelayClosedException
                 or InsecureServerException
+                or TooManyTriesException
                 or OperationCanceledException;
     }
 }

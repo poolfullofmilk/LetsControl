@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using LetsControl.Data.Enums;
+using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Components;
-using LetsControl.Desktop.Helpers;
 using LetsControl.Desktop.Interop;
-using LetsControl.Desktop.Session;
+using LetsControl.Services.Session;
+using LetsControl.Services.Storage;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
 using NLog;
@@ -16,22 +18,28 @@ public partial class MainWindow : Window
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
+    private readonly IServiceProvider _services;
     private readonly Sharing _sharing;
     private readonly Controlling _controlling;
     private WindowState _windowedState;
     private Size _windowedSize;
+    private ShareState _shownState;
+    private SessionBar? _bar;
+    private uint _browserProcessId;
     private bool _ending;
 
     public MainWindow(IServiceProvider services, Sharing sharing, Controlling controlling)
     {
         InitializeComponent();
+        _services = services;
         _sharing = sharing;
         _controlling = controlling;
+        _sharing.Changed += () => Dispatcher.InvokeAsync(ShowSharing);
         SourceInitialized += (_, _) =>
         {
             WindowCaptionTheme.Apply(this);
 #if DEBUG
-            // The Demo Records The Helper's Copy Beside The Shared Screen, Never Inside It
+            // The Demo's Helper Copy Stays Out Of The Shared Screen
             if (Environment.GetEnvironmentVariable("LETSCONTROL_HIDE_WINDOW") is not null)
             {
                 SessionBar.KeepOutOfCaptures(this);
@@ -44,36 +52,8 @@ public partial class MainWindow : Window
                 WindowPlacement.Apply(this, bounds);
             }
         };
-
-        var page = new BlazorWebView
-        {
-            HostPage = @"wwwroot\index.html",
-            Services = services,
-
-            // The Plain Control, The Composition One Copies Every Frame
-            Template = new ControlTemplate
-            {
-                VisualTree = new FrameworkElementFactory(typeof(PageWebView), "WebView"),
-            },
-        };
-        page.RootComponents.Add(new RootComponent { Selector = "#app", ComponentType = typeof(Routes) });
-        page.BlazorWebViewInitializing += (_, initializing) =>
-        {
-            // Set In Code, Since An Elevated Start Ignores Them From The Environment
-            initializing.UserDataFolder = Path.Combine(AppInfo.LocalDirectory, "WebView2");
-            initializing.EnvironmentOptions = new CoreWebView2EnvironmentOptions(BrowserArguments())
-            {
-                // The Picker Names A Lone Monitor Entire Screen In English Only
-                Language = "en-US",
-            };
-        };
-        page.BlazorWebViewInitialized += (_, initialized) =>
-            SetUpBrowser(page, initialized.WebView.CoreWebView2);
-        Content = page;
+        Content = CreatePage();
     }
-
-    // The WebView2 Browser Process, Whose Sharing Bar The Session Bar Hides
-    public uint BrowserProcessId { get; private set; }
 
     public void ShowInFront()
     {
@@ -86,10 +66,49 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    private BlazorWebView CreatePage()
+    {
+        var page = new BlazorWebView
+        {
+            HostPage = @"wwwroot\index.html",
+            Services = _services,
+
+            // The Plain Control, The Composition One Copies Every Frame
+            Template = new ControlTemplate
+            {
+                VisualTree = new FrameworkElementFactory(typeof(PageWebView), "WebView"),
+            },
+        };
+        page.RootComponents.Add(
+            new RootComponent { Selector = "#app", ComponentType = typeof(Routes) }
+        );
+        page.BlazorWebViewInitializing += (_, initializing) =>
+        {
+            // Set In Code, Elevated Starts Ignore Environment Variables
+            initializing.UserDataFolder = Path.Combine(AppInfo.LocalDirectory, "WebView2");
+            initializing.EnvironmentOptions = new CoreWebView2EnvironmentOptions(BrowserArguments())
+            {
+                // A Lone Monitor Reads Entire Screen Only In English
+                Language = "en-US",
+            };
+        };
+        page.BlazorWebViewInitialized += (_, initialized) =>
+            SetUpBrowser(page, initialized.WebView.CoreWebView2);
+        return page;
+    }
+
     private static string BrowserArguments()
     {
         // One Monitor Shares Without A Picker, Several Show Chromium's Own
-        var arguments = "--auto-select-desktop-capture-source=\"Entire screen\"";
+        var screen = "Entire screen";
+#if DEBUG
+        // Tests On Several Monitors Name The One To Share
+        if (Environment.GetEnvironmentVariable("LETSCONTROL_SCREEN") is { Length: > 0 } named)
+        {
+            screen = named;
+        }
+#endif
+        var arguments = $"--auto-select-desktop-capture-source=\"{screen}\"";
 #if DEBUG
         // Sandboxed Tests Drive The Page Over The DevTools Protocol
         if (Environment.GetEnvironmentVariable("LETSCONTROL_DEBUG_PORT") is { Length: > 0 } port)
@@ -102,16 +121,20 @@ public partial class MainWindow : Window
 
     private void SetUpBrowser(BlazorWebView page, CoreWebView2 browser)
     {
-        BrowserProcessId = browser.BrowserProcessId;
+        _browserProcessId = browser.BrowserProcessId;
 
         // Page Background Before The First Paint, No White Flash
         page.WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(0x20, 0x20, 0x20);
 
-        // A Crashed Page Reloads Itself, A Session In It Ends Cleanly On Both Sides
+        // A Crashed Page Reloads, Its Session Ends On Both Sides
         browser.ProcessFailed += (_, failed) =>
         {
-            s_logger.Warn($"Browser Failed, {failed.ProcessFailedKind}");
-            if (
+            s_logger.Warn($"Failed In The Browser, {failed.ProcessFailedKind}");
+            if (failed.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                _ = ReplacePageAsync(page);
+            }
+            else if (
                 failed.ProcessFailedKind
                 is CoreWebView2ProcessFailedKind.RenderProcessExited
                     or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
@@ -121,7 +144,7 @@ public partial class MainWindow : Window
             }
         };
 
-        // A Desktop App, Not A Browser: No Browser Keys, Zoom, Menus Or Popups
+        // No Browser Keys, Zoom, Menus Or Popups
         browser.Settings.AreBrowserAcceleratorKeysEnabled = false;
         browser.Settings.IsZoomControlEnabled = false;
         browser.Settings.IsPinchZoomEnabled = false;
@@ -138,14 +161,63 @@ public partial class MainWindow : Window
             requested.State = CoreWebView2PermissionState.Deny;
         };
 
-        // The Screen Is Captured Only After The Sharer Said Yes, Whatever The Page Asks
+        // Captured Only After The Sharer's Yes, Whatever The Page Asks
         browser.ScreenCaptureStarting += (_, starting) =>
         {
             starting.Cancel = !_sharing.MayCapture;
-            s_logger.Info(starting.Cancel ? "Refused A Screen Capture" : "Allowed The Screen Capture");
+            s_logger.Info(
+                starting.Cancel ? "Refused A Screen Capture" : "Allowed The Screen Capture"
+            );
         };
         browser.ContainsFullScreenElementChanged += (_, _) =>
             ShowFullScreen(browser.ContainsFullScreenElement);
+    }
+
+    private async Task ReplacePageAsync(BlazorWebView dead)
+    {
+        // The Whole Browser Gone, A New One Takes Its Place
+        await dead.DisposeAsync();
+        Content = CreatePage();
+    }
+
+    private void ShowSharing()
+    {
+        // The Question Brings The Window Forward, Once
+        var state = _sharing.State;
+        if (state == ShareState.Asking && _shownState != ShareState.Asking)
+        {
+            ShowInFront();
+        }
+
+        _shownState = state;
+        if (state != ShareState.Live)
+        {
+            // The Session Over, The Bar Goes And The Window Returns
+            if (_bar is not null)
+            {
+                _bar.Close();
+                _bar = null;
+                ShowInFront();
+            }
+
+            return;
+        }
+
+        // A Frame And Bar On The Shared Screen, Never Captured
+        if (_bar is null)
+        {
+            _bar = new SessionBar(
+                _sharing.Screen,
+                _sharing.StopAsync,
+                _sharing.SetControlAsync,
+                _sharing.KeepSharing,
+                _sharing.LiveSince ?? DateTimeOffset.Now
+            );
+            SessionBar.HideBrowserNotice(_browserProcessId);
+            WindowState = WindowState.Minimized;
+        }
+
+        _bar.Update(_sharing.ControlAllowed, _sharing.AskingToKeep);
     }
 
     private void ShowFullScreen(bool isFullScreen)
@@ -169,7 +241,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs eventArgs)
     {
-        // A Session Says Goodbye First, So The Other Side Knows At Once
+        // Goodbye First, So The Other Side Knows At Once
         if (!_ending && (_sharing.IsBusy || _controlling.IsBusy))
         {
             eventArgs.Cancel = true;
@@ -188,10 +260,17 @@ public partial class MainWindow : Window
 
     private async Task EndThenCloseAsync()
     {
-        await Task.WhenAny(
-            Task.WhenAll(_sharing.StopAsync(), _controlling.StopAsync()),
-            Task.Delay(TimeSpan.FromSeconds(2))
-        );
+        try
+        {
+            await Task.WhenAll(_sharing.StopAsync(), _controlling.StopAsync())
+                .WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception exception)
+        {
+            // A Hung Or Failed Goodbye Never Keeps The Window
+            s_logger.Warn($"Failed To Say Goodbye, {exception.GetType().Name}");
+        }
+
         Close();
     }
 }

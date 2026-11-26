@@ -38,10 +38,7 @@
                                 SwitchChanged="Sharing.SetControlAsync" />
                     <MudDivider />
                     <SettingRow Title="Sharing For">
-                        <MudText Typo="Typo.body2"
-                                 Class="mud-text-secondary tabular">
-                            @SharingFor
-                        </MudText>
+                        <Elapsed Since="@Sharing.LiveSince.GetValueOrDefault(DateTimeOffset.Now)" />
                     </SettingRow>
                     <MudStack Row
                               Justify="Justify.FlexEnd"

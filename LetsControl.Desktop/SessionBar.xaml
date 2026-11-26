@@ -16,7 +16,9 @@
     UseLayoutRounding="True"
 >
     <Window.Resources>
-        <!-- The App's Small Buttons: Tonal Blue, 15 Px Corners, No Outline -->
+        <!-- Live Red, For The Dot, The Frame And Stop -->
+        <SolidColorBrush x:Key="LiveRed" Color="#F64E62" />
+        <!-- The App's Small Tonal Buttons, 15 Px Corners -->
         <Style x:Key="BarButton" TargetType="Button">
             <Setter Property="Foreground" Value="#B1D1FE" />
             <Setter Property="Background" Value="#333D8BFD" />
@@ -32,7 +34,10 @@
                             CornerRadius="15"
                             Padding="{TemplateBinding Padding}"
                         >
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                            />
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
@@ -46,7 +51,7 @@
         <!-- Stopping Is Red, Like Every Removal -->
         <Style x:Key="StopButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
             <Setter Property="Foreground" Value="White" />
-            <Setter Property="Background" Value="#F64E62" />
+            <Setter Property="Background" Value="{StaticResource LiveRed}" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="#E0475A" />
@@ -54,18 +59,37 @@
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <!-- Room Round The Bar For Its Shadow, Clicks There Pass Through -->
+    <!-- Room For The Shadow, Clicks There Pass Through -->
     <Border Margin="40,12,40,40" Background="#2A2A2A" CornerRadius="20" Padding="16,8,8,8">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="40" ShadowDepth="12" Direction="270" Opacity="0.5" Color="Black" />
+            <DropShadowEffect
+                BlurRadius="40"
+                ShadowDepth="12"
+                Direction="270"
+                Opacity="0.5"
+                Color="Black"
+            />
         </Border.Effect>
         <StackPanel Orientation="Horizontal">
-            <Ellipse Width="10" Height="10" Fill="#F64E62" VerticalAlignment="Center" />
+            <Ellipse
+                Width="10"
+                Height="10"
+                Fill="{StaticResource LiveRed}"
+                VerticalAlignment="Center"
+            />
             <TextBlock
                 x:Name="Message"
-                Margin="10,0,16,0"
+                Margin="10,0,8,0"
                 VerticalAlignment="Center"
                 Foreground="#D9FFFFFF"
+            />
+            <!-- How Long It Has Been Shared -->
+            <TextBlock
+                x:Name="Time"
+                Margin="0,0,16,0"
+                VerticalAlignment="Center"
+                Foreground="#99FFFFFF"
+                Typography.NumeralAlignment="Tabular"
             />
             <Button x:Name="ActionButton" Style="{StaticResource BarButton}" Click="OnAction" />
             <Button

@@ -1,5 +1,4 @@
-// The Demo: "bar" Photographs The Session Bar Once (Run Set-Stage.ps1 -ShowBar First), "record" Records The
-// Whole Story Side By Side (Set-Stage.ps1 Without It), "inspect" Stops Once Live. Usage: node demo.mjs <mode> <folder>
+// Records The Demo, Run After Set-Stage.ps1
 import { connect } from "../cdp.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +8,7 @@ const here = new URL(".", import.meta.url).pathname.slice(1);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pointer = (...args) => execFileSync("powershell", ["-NoProfile", "-File", `${here}Move-Pointer.ps1`, ...args]).toString().trim();
 const events = { start: 0 };
-// The Helper's Pointer, In Its Page's Pixels, For The Right Half
+// The Helper's Pointer In Its Page's Pixels
 const hand = [];
 const point = (x, y) => hand.push({ t: Date.now() / 1000, x, y });
 const glide = async (from, to, steps, ms) => {
@@ -30,28 +29,31 @@ if (!(await helper.evaluate("location.pathname")).endsWith("take")) await helper
 await helper.until(`!!document.querySelector("input")`);
 const code = await sharer.until(`document.querySelector(".session-code")?.textContent.trim()`);
 
-// The Wi-Fi Switch On The Stage, In Screen Pixels
+// The Wi-Fi Switch And The Screen, In Screen Pixels
 let target = { x: 570, y: 491 };
+let screen = { width: 1920, height: 1080 };
 try {
     const stage = await (await fetch("http://localhost:9303/json")).json();
     const socket = new WebSocket(stage.find((each) => each.type === "page").webSocketDebuggerUrl);
     await new Promise((resolve) => (socket.onopen = resolve));
     const reply = await new Promise((resolve) => {
         socket.onmessage = ({ data }) => resolve(JSON.parse(data));
-        socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(() => { const r = document.getElementById("switch").getBoundingClientRect(); return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio }; })()`, returnByValue: true } }));
+        socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: `(() => { const r = document.getElementById("switch").getBoundingClientRect(); return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio, width: Math.round(screen.width * devicePixelRatio), height: Math.round(screen.height * devicePixelRatio) }; })()`, returnByValue: true } }));
     });
-    target = reply.result.result.value;
+    const { width, height, ...spot } = reply.result.result.value;
+    [target, screen] = [spot, { width, height }];
     socket.close();
 } catch {
     console.log("stage not reachable over the protocol, using the measured place");
 }
-console.log("switch at", JSON.stringify(target));
+console.log("switch at", JSON.stringify(target), "screen", JSON.stringify(screen));
 
+// Both Passes Film The Screen, Pass One With The Bar
 let grabber = null;
 const right = [];
+if (mode !== "inspect") grabber = spawn("python", [`${here}grab.py`, `${folder}/left`], { stdio: "inherit" });
 if (mode === "record") {
     fs.mkdirSync(`${folder}/right`, { recursive: true });
-    grabber = spawn("python", [`${here}grab.py`, `${folder}/left`], { stdio: "inherit" });
     helper.on("Page.screencastFrame", ({ data, sessionId }) => {
         const name = `${String(right.length).padStart(5, "0")}.jpg`;
         fs.writeFileSync(`${folder}/right/${name}`, Buffer.from(data, "base64"));
@@ -59,8 +61,8 @@ if (mode === "record") {
         helper.send("Page.screencastFrameAck", { sessionId });
     });
     await helper.send("Page.startScreencast", { format: "jpeg", quality: 90, everyNthFrame: 1 });
-    await wait(1500);
 }
+await wait(1500);
 mark("start");
 const field = await centre(helper, "input", "");
 point(field.x - 40, field.y + 160);
@@ -83,10 +85,10 @@ await helper.clickText("button", "Connect");
 await sharer.until(`[...document.querySelectorAll(".mud-dialog button")].some((each) => each.textContent.includes("Allow Control"))`, 30);
 await wait(1400);
 if (mode === "record") {
-    // The Sharer's Own Hand Clicks Allow Control, Seen On The Left
-    const origin = await sharer.evaluate(`({ x: screenX, y: screenY })`);
+    // The Sharer's Own Hand Clicks Allow Control
+    const origin = await sharer.evaluate(`({ x: screenX, y: screenY, scale: devicePixelRatio })`);
     const allow = await centre(sharer, ".mud-dialog button", "Allow Control");
-    pointer("-X", String(Math.round((origin.x + allow.x) * 1.25)), "-Y", String(Math.round((origin.y + allow.y) * 1.25)), "-Click");
+    pointer("-X", String(Math.round((origin.x + allow.x) * origin.scale)), "-Y", String(Math.round((origin.y + allow.y) * origin.scale)), "-Click");
 } else {
     await sharer.clickText(".mud-dialog button", "Allow Control");
 }
@@ -102,10 +104,10 @@ if (mode === "inspect") {
     process.exit(0);
 }
 
-// 4. The Helper Moves To The Switch And Turns Wi-Fi On
+// 4. The Helper Moves To The Switch, Wi-Fi On
 const box = await helper.evaluate(`(() => { const r = document.getElementById("remote-screen").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 const at = (fx, fy) => ({ x: box.x + box.w * fx, y: box.y + box.h * fy });
-const [fromX, fromY, toX, toY] = [0.62, 0.62, target.x / 1919, target.y / 1079];
+const [fromX, fromY, toX, toY] = [0.62, 0.62, target.x / (screen.width - 1), target.y / (screen.height - 1)];
 for (let step = 1; step <= 16; step++) {
     const spot = at(fromX + ((toX - fromX) * step) / 16, fromY + ((toY - fromY) * step) / 16);
     point(spot.x, spot.y);
@@ -120,16 +122,20 @@ await helper.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "
 await wait(2200);
 
 if (mode === "bar") {
-    // The Bar And Frame Are Captured This Once Over The Clean Stage, Then The Session Ends From The Page
+    // Bar And Frame Photographed Once Over The Stage
     const [barLeft, barTop, barRight, barBottom] = pointer("-Bar").split(",").map(Number);
     execFileSync("python", [`${here}peek.py`, `${folder}/live.png`]);
     fs.writeFileSync(`${folder}/bar.json`, JSON.stringify({ left: barLeft, top: barTop, right: barRight, bottom: barBottom }));
+
+    // Longer Than Pass Two, So Every Frame Has A Bar
+    await wait(3000);
     await sharer.evaluate(`[...document.querySelectorAll("button")].find((each) => each.innerText.includes("Stop Sharing"))?.click()`);
 } else {
     // 5. The Sharer Stops From The Bar
     const [left, top, rightEdge] = pointer("-Bar").split(",").map(Number);
-    const scale = 1.25;
+    const scale = await sharer.evaluate("devicePixelRatio");
     pointer("-X", String(Math.round(rightEdge - (40 + 8 + 54) * scale)), "-Y", String(Math.round(top + (12 + 8 + 16) * scale)), "-Click");
+    mark("stopped");
 }
 await sharer.until(`!!document.querySelector(".session-code")`, 20);
 await helper.until(`!document.getElementById("remote-screen")`, 20);
@@ -140,11 +146,12 @@ mark("finish");
 if (mode === "record") {
     await helper.send("Page.stopScreencast");
     fs.writeFileSync(`${folder}/right.jsonl`, right.map((each) => JSON.stringify(each)).join("\n"));
-    const viewport = await helper.evaluate(`innerWidth`);
-    fs.writeFileSync(`${folder}/events.json`, JSON.stringify({ ...events, target, hand, viewport }));
-    fs.writeFileSync(`${folder}/left/stop`, "");
-    await new Promise((resolve) => grabber.on("exit", resolve));
 }
+const viewport = await helper.evaluate(`innerWidth`);
+const scale = await sharer.evaluate("devicePixelRatio");
+fs.writeFileSync(`${folder}/events.json`, JSON.stringify({ ...events, target, hand, viewport, screen, scale }));
+fs.writeFileSync(`${folder}/left/stop`, "");
+await new Promise((resolve) => grabber.on("exit", resolve));
 console.log(JSON.stringify(events));
 sharer.close();
 helper.close();

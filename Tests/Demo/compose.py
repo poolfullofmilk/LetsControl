@@ -1,5 +1,4 @@
-# Two Screens Side By Side, Ten Frames A Second: The Sharing PC Left, The Helping PC Right
-# Usage: python compose.py <record folder> <bar folder> <output.webp> <icon>
+# Two Screens Side By Side, Ten Frames A Second
 import bisect
 import json
 import os
@@ -13,42 +12,57 @@ left = [json.loads(line) for line in open(os.path.join(record, "left", "frames.j
 right = [json.loads(line) for line in open(os.path.join(record, "right.jsonl"), encoding="utf-8") if line.strip()]
 live = Image.open(os.path.join(demo, "live.png")).convert("RGB")
 place = json.load(open(os.path.join(demo, "bar.json"), encoding="utf-8"))
-bar = live.crop((place["left"], place["top"], place["right"], place["bottom"]))
-# The Taskbar Shows Whoever's Own Apps, So The Clean Stage Covers Its Strip (Inside The Red Frame, Stretched)
-TASKBAR = 1015
-strip = live.crop((4, TASKBAR, 1916, 1076)).resize((1920, 1080 - TASKBAR))
+
+# The Bar Pass Filmed The Bar Ticking, Matched By Live
+bar_events = json.load(open(os.path.join(demo, "events.json"), encoding="utf-8"))
+bar_frames = [json.loads(line) for line in open(os.path.join(demo, "left", "frames.jsonl"), encoding="utf-8")]
+bar_times = [frame["t"] for frame in bar_frames]
+
+# The Sharing Screen's Size And Scale, Below Sizes Are 1080p
+SCREEN = Image.open(os.path.join(record, "left", left[0]["file"])).size
+SCALE = events.get("scale", 1.25)
+GROW = SCREEN[0] / 1920
+
+# The Stage Covers The Taskbar Strip, Inside The Red Frame
+TASKBAR = SCREEN[1] - round(48 * SCALE) - 5
+strip = live.crop((4, TASKBAR, SCREEN[0] - 4, SCREEN[1] - 4)).resize((SCREEN[0], SCREEN[1] - TASKBAR))
 fonts = "C:/Windows/Fonts/"
 label_font = ImageFont.truetype(fonts + "seguisb.ttf", 17)
-title_font = ImageFont.truetype(fonts + "segoeui.ttf", 18)
+title_font = ImageFont.truetype(fonts + "segoeui.ttf", round(18 * GROW))
 
-SCREEN = (1920, 1080)
 SHOWN = (768, 432)
 WIDTH, TOP, GAP = 1600, 64, 16
 HEIGHT = TOP + SHOWN[1] + 24
 RED = (246, 78, 98)
 BLUE = (177, 209, 254)
-WINDOW = (360, 150, 1200, 780)
-CAPTION = 40
+CAPTION = round(40 * GROW)
+
+# The Helper's Window Takes Its Page's Shape, Nothing Cut Off
+PAGE = Image.open(os.path.join(record, "right", right[0]["file"])).size
+WINDOW_WIDTH = round(1200 * GROW)
+WINDOW_HEIGHT = CAPTION + round(WINDOW_WIDTH * PAGE[1] / PAGE[0])
+WINDOW = ((SCREEN[0] - WINDOW_WIDTH) // 2, (SCREEN[1] - WINDOW_HEIGHT) // 2, WINDOW_WIDTH, WINDOW_HEIGHT)
 
 
-def cursor(draw, x, y):
-    # The Windows Arrow At 125%, White With A Dark Edge
+def cursor(draw, x, y, size):
+    # The Windows Arrow, White With A Dark Edge
     points = [(0, 0), (0, 26), (6, 20), (11, 31), (15, 29), (10, 19), (19, 19)]
-    draw.polygon([(x + px, y + py) for px, py in points], fill=(255, 255, 255), outline=(0, 0, 0), width=2)
+    draw.polygon([(x + px * size, y + py * size) for px, py in points], fill=(255, 255, 255), outline=(0, 0, 0), width=2)
 
 
 def wallpaper():
     # The Helping PC Gets A Calm Wallpaper Of Its Own
     image = Image.new("RGB", SCREEN, (18, 24, 28))
     glow = Image.new("RGB", SCREEN, (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((900, 300, 1900, 1100), fill=(28, 90, 84))
-    ImageDraw.Draw(glow).ellipse((-200, 500, 700, 1300), fill=(40, 52, 96))
-    glow = glow.filter(ImageFilter.GaussianBlur(220))
+    ImageDraw.Draw(glow).ellipse(tuple(round(value * GROW) for value in (900, 300, 1900, 1100)), fill=(28, 90, 84))
+    ImageDraw.Draw(glow).ellipse(tuple(round(value * GROW) for value in (-200, 500, 700, 1300)), fill=(40, 52, 96))
+    glow = glow.filter(ImageFilter.GaussianBlur(220 * GROW))
     return Image.blend(image, glow, 0.85)
 
 
 helping_wall = wallpaper()
-icon = Image.open(sys.argv[4]).convert("RGBA").resize((22, 22)) if len(sys.argv) > 4 else None
+icon_size = round(22 * GROW)
+icon = Image.open(sys.argv[4]).convert("RGBA").resize((icon_size, icon_size)) if len(sys.argv) > 4 else None
 times_left = [frame["t"] for frame in left]
 times_right = [frame["t"] for frame in right]
 hand = events.get("hand", [])
@@ -64,12 +78,15 @@ def sharing_screen(t):
     image = Image.open(os.path.join(record, "left", frame["file"])).convert("RGB")
     image.paste(strip, (0, TASKBAR))
     draw = ImageDraw.Draw(image)
-    if events["live"] <= t < events["end"]:
-        # Kept Out Of Every Capture, The Bar And Frame Are Drawn Where The Sharer Sees Them
+    if events["live"] <= t < events.get("stopped", events["end"]):
+        # Out Of Captures, So Drawn Where The Sharer Sees Them
+        filmed = bar_frames[latest(bar_times, bar_events["live"] + t - events["live"])]
+        bar = Image.open(os.path.join(demo, "left", filmed["file"])).crop((place["left"], place["top"], place["right"], place["bottom"]))
         image.paste(bar, (place["left"], place["top"]))
-        for inset, color in ((0, RED), (1, RED), (2, RED), (3, (188, 64, 84))):
-            draw.rectangle((inset, inset, SCREEN[0] - 1 - inset, SCREEN[1] - 1 - inset), outline=color)
-    cursor(draw, frame["x"], frame["y"])
+        frame_width = round(3 * SCALE)
+        for inset in range(frame_width):
+            draw.rectangle((inset, inset, SCREEN[0] - 1 - inset, SCREEN[1] - 1 - inset), outline=RED)
+    cursor(draw, frame["x"], frame["y"], SCALE / 1.25)
     return image
 
 
@@ -78,7 +95,7 @@ def helping_screen(t):
     x, y, w, h = WINDOW
     shadow = Image.new("L", SCREEN, 0)
     ImageDraw.Draw(shadow).rounded_rectangle((x - 6, y + 4, x + w + 6, y + h + 16), 12, fill=150)
-    image.paste((0, 0, 0), (0, 0), shadow.filter(ImageFilter.GaussianBlur(18)))
+    image.paste((0, 0, 0), (0, 0), shadow.filter(ImageFilter.GaussianBlur(18 * GROW)))
     window = Image.new("RGB", (w, h), (32, 32, 32))
     page = Image.open(os.path.join(record, "right", right[latest(times_right, t)]["file"])).convert("RGB")
     page = page.resize((w, round(page.height * w / page.width)))
@@ -86,24 +103,24 @@ def helping_screen(t):
     draw = ImageDraw.Draw(window)
     draw.rectangle((0, 0, w, CAPTION - 1), fill=(20, 20, 20))
     if icon:
-        window.paste(icon, (12, 9), icon)
-    draw.text((44, 8), "LetsControl", font=title_font, fill=(217, 217, 217))
+        window.paste(icon, (round(12 * GROW), round(9 * GROW)), icon)
+    draw.text((round(44 * GROW), round(8 * GROW)), "LetsControl", font=title_font, fill=(217, 217, 217))
     mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), 10, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), round(10 * GROW), fill=255)
     image.paste(window, (x, y), mask)
     if hand and t >= times_hand[0]:
         spot = hand[latest(times_hand, t)]
         scale = w / events["viewport"]
-        cursor(ImageDraw.Draw(image), round(x + spot["x"] * scale), round(y + CAPTION + spot["y"] * scale))
+        cursor(ImageDraw.Draw(image), round(x + spot["x"] * scale), round(y + CAPTION + spot["y"] * scale), SCALE / 1.25)
     return image
 
 
-def framed(image, label, dot):
-    # A Screen With Its Bezel And A Label Saying Whose It Is
+def framed(image):
+    # A Screen Scaled Down With Rounded Corners
     shown = image.resize(SHOWN, Image.LANCZOS)
     mask = Image.new("L", SHOWN, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, SHOWN[0] - 1, SHOWN[1] - 1), 10, fill=255)
-    return shown, mask, label, dot
+    return shown, mask
 
 
 frames = []
@@ -113,7 +130,7 @@ while t <= events["finish"]:
     draw = ImageDraw.Draw(canvas)
     for index, (image, label, dot) in enumerate(((sharing_screen(t), "Sharing PC", RED), (helping_screen(t), "Helping PC", BLUE))):
         left_edge = 24 + index * (SHOWN[0] + GAP)
-        shown, mask, label, dot = framed(image, label, dot)
+        shown, mask = framed(image)
         canvas.paste(shown, (left_edge, TOP), mask)
         draw.rounded_rectangle((left_edge - 2, TOP - 2, left_edge + SHOWN[0] + 1, TOP + SHOWN[1] + 1), 12, outline=(70, 70, 70), width=2)
         width = draw.textlength(label, font=label_font)

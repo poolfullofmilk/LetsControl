@@ -7,9 +7,8 @@ using Org.BouncyCastle.Crypto.Agreement.JPake;
 using Org.BouncyCastle.Utilities;
 using BigInteger = Org.BouncyCastle.Math.BigInteger;
 
-namespace LetsControl.Desktop.Session;
+namespace LetsControl.Services.Session;
 
-// A Wrong Code, Or Someone Pretending, Never Gets A Second Try
 public sealed class WrongCodeException(Exception inner) : Exception("Wrong Code", inner);
 
 public sealed class SecureChannel : IDisposable
@@ -34,8 +33,7 @@ public sealed class SecureChannel : IDisposable
         Func<Task<byte[]>> receive
     )
     {
-        // J-PAKE Proves Both Hold The Code Without Sending It, The Relay Learns Nothing
-        // And Gets One Live Guess, Never An Offline One (RFC 8236, BouncyCastle)
+        // J-PAKE Gives The Relay One Live Guess, Never Offline
         var participant = new JPakeParticipant(
             isSharer ? "sharer" : "helper",
             code.ToCharArray(),
@@ -47,7 +45,12 @@ public sealed class SecureChannel : IDisposable
             await send(
                 Encode(
                     first.ParticipantId,
-                    [first.Gx1, first.Gx2, .. first.KnowledgeProofForX1, .. first.KnowledgeProofForX2]
+                    [
+                        first.Gx1,
+                        first.Gx2,
+                        .. first.KnowledgeProofForX1,
+                        .. first.KnowledgeProofForX2,
+                    ]
                 )
             );
             var (firstId, firstValues) = Decode(await receive(), 6);
@@ -78,7 +81,7 @@ public sealed class SecureChannel : IDisposable
                 keyingMaterial
             );
 
-            // One Key Each Way, So A Nonce Never Repeats Under One Key
+            // One Key Each Way, So Nonces Never Repeat Under One
             var keys = HKDF.DeriveKey(
                 HashAlgorithmName.SHA256,
                 BigIntegers.AsUnsignedByteArray(384, keyingMaterial),
@@ -153,7 +156,9 @@ public sealed class SecureChannel : IDisposable
     {
         // Signed Bytes Both Ways, A Mac Tag Can Be Negative
         return JsonSerializer.SerializeToUtf8Bytes(
-            new[] { participant }.Concat(values.Select(value => Convert.ToBase64String(value.ToByteArray())))
+            new[] { participant }.Concat(
+                values.Select(value => Convert.ToBase64String(value.ToByteArray()))
+            )
         );
     }
 
@@ -165,20 +170,22 @@ public sealed class SecureChannel : IDisposable
             throw new FormatException("Unexpected Handshake Message");
         }
 
-        return (parts[0], [.. parts[1..].Select(part => new BigInteger(Convert.FromBase64String(part)))]);
+        return (
+            parts[0],
+            [.. parts[1..].Select(part => new BigInteger(Convert.FromBase64String(part)))]
+        );
     }
 
-    // Not In A Static Constructor Like The Others: Its Two Sides Run On Other Threads,
-    // Which Would Wait For That Constructor While It Waits For Them
     [Conditional("DEBUG")]
     public static void SelfTest()
     {
+        // Never From A Static Constructor, Its Two Sides Would Deadlock
         Debug.Assert(SelfTestPasses(), "SecureChannel Self Test Failed");
     }
 
     private static bool SelfTestPasses()
     {
-        // Same Code Agrees And Talks, A Wrong One Fails On Both Sides
+        // The Same Code Talks, A Wrong One Fails Both Sides
         var (sharer, helper) = Pair("482913275", "482913275").GetAwaiter().GetResult();
         var hello = "hello"u8.ToArray();
         var talks =

@@ -1,4 +1,4 @@
-using LetsControl.Desktop.Session;
+using LetsControl.Data.Enums;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 

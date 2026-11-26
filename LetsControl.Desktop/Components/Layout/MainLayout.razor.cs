@@ -1,7 +1,8 @@
+using LetsControl.Data.Enums;
+using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Components.Shared.Dialogs;
-using LetsControl.Desktop.Helpers;
 using LetsControl.Desktop.Interop;
-using LetsControl.Desktop.Session;
+using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -44,8 +45,14 @@ public partial class MainLayout : IDisposable
         _ = InvokeAsync(StateHasChanged);
     }
 
-    private void OnSaid(string text, Severity severity)
+    private void OnSaid(string text, NoticeLevel level)
     {
+        var severity = level switch
+        {
+            NoticeLevel.Warning => Severity.Warning,
+            NoticeLevel.Error => Severity.Error,
+            _ => Severity.Info,
+        };
         _ = InvokeAsync(() => Snackbar.Add(text, severity));
     }
 

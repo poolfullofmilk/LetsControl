@@ -12,9 +12,9 @@
         min-height: 72px;
     }
 
-/* Read Aloud From Across A Desk, The One Size Above The Page Title */
+/* Read Aloud Across A Desk, The One Size Above Titles */
 .session-code {
-    font-size: 40px !important;
+    font-size: 32px !important;
     font-weight: 700 !important;
     line-height: 1.2 !important;
     letter-spacing: 0.04em !important;

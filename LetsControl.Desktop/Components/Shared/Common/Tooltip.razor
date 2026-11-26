@@ -1,10 +1,9 @@
 @* Tooltip *@
 <MudTooltip Text="@Text"
-            RootClass="@RootClass"
+            RootClass="d-flex"
             Placement="Placement"
             Disabled="@(Disabled || string.IsNullOrEmpty(Text))"
             ShowOnFocus="false"
-            Delay="Delay"
             Arrow>
     @ChildContent
 </MudTooltip>

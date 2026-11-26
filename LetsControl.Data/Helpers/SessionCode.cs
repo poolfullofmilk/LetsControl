@@ -2,11 +2,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 
-namespace LetsControl.Desktop.Session;
+namespace LetsControl.Data.Helpers;
 
 public static class SessionCode
 {
-    // The Relay Picks The Room, These Digits Are The Secret It Never Sees
+    // The Secret Digits, The Relay Only Picks The Room
     private const int SecretDigits = 6;
 
     static SessionCode()
@@ -37,7 +37,7 @@ public static class SessionCode
 
     public static string Digits(string? typed)
     {
-        return new string((typed ?? "").Where(char.IsAsciiDigit).ToArray());
+        return new string([.. (typed ?? "").Where(char.IsAsciiDigit)]);
     }
 
     private static bool SelfTestPasses()

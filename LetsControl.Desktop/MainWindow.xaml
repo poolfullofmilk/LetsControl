@@ -2,7 +2,7 @@
     x:Class="LetsControl.Desktop.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:helpers="clr-namespace:LetsControl.Desktop.Helpers"
+    xmlns:helpers="clr-namespace:LetsControl.Data.Helpers;assembly=LetsControl.Data"
     Title="{x:Static helpers:AppInfo.DisplayName}"
     Width="1280"
     Height="820"

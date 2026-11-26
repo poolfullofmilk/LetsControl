@@ -14,7 +14,7 @@
         <DebugType>embedded</DebugType>
         <Description>Lets Someone You Trust See and Control Your Screen</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.0</Version>
+        <Version>1.0</Version>
         <AssemblyTitle>LetsControl</AssemblyTitle>
         <Product>LetsControl</Product>
         <Company>poolfullofmilk</Company>
@@ -43,7 +43,11 @@
             />
         </ItemGroup>
     </Target>
-    <Target Name="RemoveLooseWebRoot" AfterTargets="Publish">
+    <Target
+        Name="RemoveLooseWebRoot"
+        AfterTargets="Publish"
+        Condition="'$(PublishSingleFile)' == 'true'"
+    >
         <RemoveDir Directories="$(PublishDir)wwwroot" />
         <Delete Files="$(PublishDir)$(AssemblyName).staticwebassets.endpoints.json" />
     </Target>
@@ -59,11 +63,13 @@
         />
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="11.0.10" />
         <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
         <PackageReference Include="MudBlazor" Version="9.14.0" />
-        <PackageReference Include="NLog" Version="6.2.2" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\LetsControl.Data\LetsControl.Data.csproj" />
+        <ProjectReference Include="..\LetsControl.Services\LetsControl.Services.csproj" />
     </ItemGroup>
     <ItemGroup>
         <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">

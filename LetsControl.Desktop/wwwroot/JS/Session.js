@@ -1,4 +1,4 @@
-// One Peer Connection At A Time, Sharing This Screen Or Showing Another
+// One Peer Connection, Sharing This Screen Or Showing Another
 (() => {
     let app = null;
     let connection = null;
@@ -9,7 +9,7 @@
     let signals = Promise.resolve();
     let detachInput = () => {};
 
-    // Screen Content Reads Sharpest In These, Best First; The Helper's Answer Decides
+    // Sharpest For Screens First, The Helper's Answer Decides
     const codecOrder = ["video/AV1", "video/VP9", "video/H264", "video/VP8"];
     const prefer = (transceiver, codecs) =>
         transceiver.setCodecPreferences(codecOrder.flatMap((type) => codecs.filter((codec) => codec.mimeType === type)).concat(codecs.filter((codec) => !codecOrder.includes(codec.mimeType))));
@@ -44,7 +44,7 @@
         };
     };
 
-    // The Helper's Pointer And Keys, Sent Only While Control Is Allowed
+    // The Helper's Pointer And Keys, Sent Only When Allowed
     const attachInput = (video) => {
         const box = video.parentElement;
         const held = new Set();
@@ -53,7 +53,7 @@
         let frame = 0;
         const send = (message) => control && say(message);
         const place = (event) => {
-            // The Picture Keeps Its Shape Inside The Box, Bars Beside It Count As Edges
+            // The Picture Keeps Its Shape, Bars Beside It Are Edges
             const bounds = video.getBoundingClientRect();
             const ratio = video.videoWidth / video.videoHeight || bounds.width / bounds.height;
             const [width, height] = bounds.width / bounds.height > ratio ? [bounds.height * ratio, bounds.height] : [bounds.width, bounds.width / ratio];
@@ -65,7 +65,7 @@
         };
         const flush = () => {
             frame = 0;
-            if (moved) send({ t: "m", ...moved });
+            if (moved) send({ kind: "move", ...moved });
             moved = null;
         };
         const listeners = {
@@ -77,33 +77,33 @@
                 box.focus();
                 box.setPointerCapture(event.pointerId);
                 held.add(`b${event.button}`);
-                send({ t: "d", b: event.button, ...place(event) });
+                send({ kind: "down", button: event.button, ...place(event) });
                 event.preventDefault();
             },
             pointerup: (event) => {
                 held.delete(`b${event.button}`);
-                send({ t: "u", b: event.button, ...place(event) });
+                send({ kind: "up", button: event.button, ...place(event) });
             },
             wheel: (event) => {
                 // Whole Notches Are 120, Pixels Scroll As Windows Counts Them
                 const scale = event.deltaMode === 1 ? 40 : 1.2;
-                send({ t: "w", dx: event.deltaX * scale, dy: -event.deltaY * scale });
+                send({ kind: "wheel", deltaX: event.deltaX * scale, deltaY: -event.deltaY * scale });
                 event.preventDefault();
             },
             keydown: (event) => {
                 held.add(event.code);
-                send({ t: "k", c: event.code, d: true });
+                send({ kind: "key", code: event.code, down: true });
                 event.preventDefault();
             },
             keyup: (event) => {
                 held.delete(event.code);
-                send({ t: "k", c: event.code, d: false });
+                send({ kind: "key", code: event.code, down: false });
                 event.preventDefault();
             },
             contextmenu: (event) => event.preventDefault(),
-            // Leaving The Window Lets Go Of Everything Still Held, A Button Where The Pointer Was
+            // Leaving Releases Everything Held, Buttons Where The Pointer Was
             blur: () => {
-                for (const key of held) send(/^b\d$/.test(key) ? { t: "u", b: Number(key[1]), ...last } : { t: "k", c: key, d: false });
+                for (const key of held) send(/^b\d$/.test(key) ? { kind: "up", button: Number(key[1]), ...last } : { kind: "key", code: key, down: false });
                 held.clear();
             },
         };
@@ -125,7 +125,8 @@
                 if (attempt === 3) return null;
                 try {
                     stream = await navigator.mediaDevices.getDisplayMedia({
-                        video: { displaySurface: "monitor", frameRate: { ideal: 30, max: 30 } },
+                        // Asked For 120, Capture Holds A Steady 60, Its Ceiling
+                        video: { displaySurface: "monitor", frameRate: 120 },
                         audio: false,
                         selfBrowserSurface: "exclude",
                         surfaceSwitching: "exclude",
@@ -135,7 +136,7 @@
                     return null;
                 }
 
-                // A Window Moves Under The Helper's Pointer, So Only Whole Screens
+                // Windows Move Under The Pointer, So Only Whole Screens
                 track = stream.getVideoTracks()[0];
                 if (track.getSettings().displaySurface !== "monitor") {
                     stream.getTracks().forEach((each) => each.stop());
@@ -151,21 +152,27 @@
             prefer(transceiver, RTCRtpSender.getCapabilities("video").codecs);
             channel = connection.createDataChannel("input");
             channel.onmessage = ({ data }) => {
-                if (JSON.parse(data).t === "bye") end("bye");
+                if (JSON.parse(data).kind === "bye") end("bye");
                 else tell("OnInput", data);
             };
             channel.onclose = () => end("closed");
             await connection.setLocalDescription();
             signal({ description: connection.localDescription.toJSON() });
 
-            // Text Stays Sharp, A Busy Link Lowers The Frame Rate Instead
+            // Text Stays Sharp, A Busy Link Lowers The Frame Rate
             const parameters = transceiver.sender.getParameters();
             parameters.degradationPreference = "maintain-resolution";
-            for (const encoding of parameters.encodings) Object.assign(encoding, { maxBitrate: 8_000_000, maxFramerate: 30 });
+            // A Cap Of 60 Drops Frames, Capture Stops There Anyway
+            for (const encoding of parameters.encodings) Object.assign(encoding, { maxBitrate: 8_000_000, maxFramerate: 120 });
             await transceiver.sender.setParameters(parameters).catch(() => {});
 
+            // Settings May Report Every Screen's Largest Sides, Frames Never
             const settings = track.getSettings();
-            return { id: track.label, width: settings.width, height: settings.height };
+            const late = new Promise((resolve) => setTimeout(resolve, 1000, null));
+            const frame = await Promise.race([new ImageCapture(track).grabFrame().catch(() => null), late]);
+            const size = frame ? { width: frame.width, height: frame.height } : { width: settings.width, height: settings.height };
+            frame?.close();
+            return { id: track.label, ...size };
         },
 
         // Helper: The Offered Screen, Shown As Soon As It Arrives
@@ -173,7 +180,7 @@
             open(dotnet, ice);
             control = allowed;
             connection.ontrack = ({ streams }) => {
-                // The Page Draws Its Video A Moment After Starting, So This Waits For It
+                // The Page Draws Its Video A Moment Later, So Wait
                 const show = () => {
                     const video = document.getElementById("remote-screen");
                     if (ended) return;
@@ -188,14 +195,14 @@
                 channel = opened;
                 channel.onmessage = ({ data }) => {
                     const message = JSON.parse(data);
-                    if (message.t === "bye") end("bye");
-                    if (message.t === "control") tell("OnControl", (control = message.on === true));
+                    if (message.kind === "bye") end("bye");
+                    if (message.kind === "control") tell("OnControl", (control = message.allowed === true));
                 };
                 channel.onclose = () => end("closed");
             };
         },
 
-        // Signals Apply In Their Order, An Answer Never Before Its Offer
+        // Signals Apply In Order, An Answer Never Before Its Offer
         signal: (json) => {
             signals = signals.then(async () => {
                 const { description, candidate } = JSON.parse(json);
@@ -214,14 +221,14 @@
         },
 
         // Sharer: Tells The Helper Whether Their Input Counts Now
-        setControl: (on) => say({ t: "control", on }),
+        setControl: (allowed) => say({ kind: "control", allowed }),
 
         stop: () => {
-            say({ t: "bye" });
+            say({ kind: "bye" });
             end("stopped");
         },
 
-        // What The Link Does Now, For The Log And Tests: Codec, Encoder, Frames, Bitrate, Round Trip
+        // Codec, Encoder, Frames, Bitrate And Round Trip, For Tests
         stats: async () => {
             if (!connection) return null;
             const all = [...(await connection.getStats()).values()];

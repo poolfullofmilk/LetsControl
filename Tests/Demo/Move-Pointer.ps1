@@ -1,4 +1,4 @@
-# Moves The Real Pointer Like A Hand Would, Up Then Across, Optionally Clicks, Or Reports The Bar's Place
+# Moves The Pointer Like A Hand, Or Finds The Bar
 param([int]$X, [int]$Y, [switch]$Click, [switch]$Park, [switch]$Bar)
 Add-Type -Namespace P -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v);
@@ -17,7 +17,7 @@ public struct RECT { public int Left; public int Top; public int Right; public i
 [P.U]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null
 if ($Park) { [P.U]::SetCursorPos($X, $Y) | Out-Null; return }
 if ($Bar) {
-    # The Session Bar: A Small Visible LetsControl Window That Is Not A Main Window
+    # The Bar Is A Small Visible LetsControl Window
     $apps = @(Get-Process LetsControl.Desktop -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $found = $null
     [P.U]::EnumWindows({ param($window, $state)
