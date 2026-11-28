@@ -40,6 +40,8 @@ const jiggle = (screen) => ps(`foreach ($step in 0..9) { [E.U]::SetCursorPos(${s
 const bar = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-File", path.join(tests, "Read-Bar.ps1")], { windowsHide: true }).toString().trim() || "{}");
 const barButton = (name) => (bar().buttons ?? []).find((each) => each.name === name);
 const barSays = (text) => (bar().texts ?? []).some((each) => each.name === text);
+const barLit = (name) => barButton(name)?.status ?? "";
+const card = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-File", path.join(tests, "Read-Bar.ps1"), "-Title", "LetsControl Question"], { windowsHide: true }).toString().trim() || "{}");
 
 // A Sandbox's App And Renderers, Found By Its Profile
 const sandboxProcess = (letter) => ps(`$browser = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*sandbox-${letter}\\LocalAppData*' -and $_.CommandLine -notlike '*--type=*' } | Select-Object -First 1; if ($browser) { $browser.ParentProcessId }`);
@@ -54,6 +56,7 @@ const sharerWindows = () => {
 };
 const dotWindow = () => sharerWindows().find((each) => each.visible && each.title === "LetsControl Pointer");
 const barWindow = () => sharerWindows().find((each) => each.visible && each.title === "LetsControl" && each.width < 1000 && each.height < 300);
+const cardWindow = () => sharerWindows().find((each) => each.visible && each.title === "LetsControl Question");
 
 // The Sandbox's Network Frozen A While, Its App Running On
 const freeze = (letter, seconds) =>
@@ -90,7 +93,7 @@ let helper = null;
 const startCopies = async (extra = "") => {
     sharer?.close();
     helper?.close();
-    execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `& '${path.join(tests, "Start-Copies.ps1")}' -NoBuild -SameScreen -Server ws://localhost:5080 ${extra}`], { windowsHide: true });
+    execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `& '${path.join(tests, "Start-Copies.ps1")}' -NoBuild -SameScreen -Screen '${process.env.SCREEN ?? "Screen 1"}' -Server ws://localhost:5080 ${extra}`], { windowsHide: true });
     await wait(1500);
     sharer = await connect(9301);
     helper = await connect(9302);
@@ -225,15 +228,8 @@ const guard = () => {
     const title = ps(`$t = New-Object System.Text.StringBuilder 256; [E.U]::GetWindowTextW([E.U]::GetForegroundWindow(), $t, 256) | Out-Null; $t.ToString()`);
     if (title !== "LetsControl Typing Test") throw new Error(`the test box is not in front (${title}), nothing typed`);
 };
-const keysMenu = async (item) => {
-    if (item === "Alt+F4") guard();
-    await helperButton("Keys");
-    await wait(500);
-    await helper.clickText(".mud-menu-item", item);
-    await wait(500);
-};
 const typeText = async (text) => {
-    await keysMenu("Type Text");
+    await helperButton("Type Text");
     await helper.until(`!!document.querySelector(".mud-dialog textarea")`, 10);
     await helper.evaluate(`document.querySelector(".mud-dialog textarea").focus()`);
     await helper.send("Input.insertText", { text });
@@ -385,12 +381,12 @@ const cases = [
         const keep = (asking.buttons ?? []).find((each) => each.name === "Keep Sharing");
         if (keep) click(keep.x, keep.y);
         await wait(1500);
-        const back = barSays("View Only") && !barSays("Sharing stops in a minute");
+        const back = barSays("View Only") && !!barButton("Allow Control") && !barLit("Allow Control");
         const helperAfter = await notice();
         check(
             "12 keep sharing asked and kept",
-            !!keep && (asking.texts ?? []).some((each) => each.name === "Sharing stops in a minute") && back && helperSaw === "asking" && helperAfter === "none",
-            `asked ${JSON.stringify((asking.texts ?? []).map((each) => each.name))}, helper saw ${helperSaw} then ${helperAfter}`
+            !!keep && keep.status === "Sharing stops in a minute" && back && helperSaw === "asking" && helperAfter === "none",
+            `asked ${JSON.stringify(keep)}, helper saw ${helperSaw} then ${helperAfter}`
         );
     }],
     ["keep sharing unanswered", async () => {
@@ -573,7 +569,7 @@ const cases = [
         jiggle(screen);
         await wait(1500);
         const during = await sharerFrames();
-        const barPaused = barSays("Sharing is paused") && !!barButton("Resume");
+        const barPaused = !!barButton("Resume");
 
         // Their Pointer Does Nothing While Paused
         const start = cursor();
@@ -587,7 +583,7 @@ const cases = [
         jiggle(screen);
         await wait(1500);
         const after = await sharerFrames();
-        const stillPaused = barSays("Sharing is paused");
+        const stillPaused = !!barButton("Resume");
 
         // Resumed From The Sharer's Own Page, Frames Flow Again
         await switchPause();
@@ -622,12 +618,12 @@ const cases = [
     ["asking for control shows on the bar", async () => {
         const pressed = await helperButton("Ask for Control");
         await wait(800);
-        const asking = barSays("They are asking for control");
+        const asking = barLit("Allow Control") === "They are asking for control";
         const waits = (await helper.evaluate(`[...document.querySelectorAll("button")].find((each) => each.getAttribute("aria-label") === "Ask for Control")?.disabled`)) === true;
         await switchControl();
         const given = await chipIs("In Control");
         await wait(600);
-        const after = barSays("In Control") && !barSays("They are asking for control");
+        const after = barSays("In Control") && !barLit("Take Back Control");
         check("30 asking for control shows on the bar", pressed && asking && waits && given && after, `asked ${asking}, button waits ${waits}, given ${given}`);
     }],
     ["actual size scrolls their whole screen", async () => {
@@ -651,18 +647,12 @@ const cases = [
         const fitted = await helper.evaluate(`!document.querySelector(".remote").hasAttribute("data-actual") && document.getElementById("remote-screen").style.width === ""`);
         check("31 actual size scrolls their whole screen", sized.actual && Math.abs(sized.width - sized.want) <= 1 && sized.scrolls && sized.reachable && lands && fitted, `${JSON.stringify(sized)}, dot lands ${lands}, fitted again ${fitted}`);
     }],
-    ["keys and text leave the helper's page as sent", async () => {
+    ["typed text leaves the helper's page as sent", async () => {
         await switchControl();
         await chipIs("In Control");
         const logStart = sharerLog().length;
         await muzzle();
-        await helperButton("Keys");
-        await wait(500);
-        await helper.clickText(".mud-menu-item", "Alt+Tab");
-        await wait(500);
-        await helperButton("Keys");
-        await wait(500);
-        await helper.clickText(".mud-menu-item", "Type Text");
+        await helperButton("Type Text");
         await helper.until(`!!document.querySelector(".mud-dialog textarea")`, 10);
         await helper.evaluate(`document.querySelector(".mud-dialog textarea").focus()`);
         await helper.send("Input.insertText", { text: "Hello there" });
@@ -670,10 +660,10 @@ const cases = [
         await helper.clickText(".mud-dialog button", "Type");
         await wait(800);
         const sent = await unmuzzle();
-        const keys = sent.filter((each) => each.kind === "key").map((each) => `${each.code}${each.down ? "+" : "-"}`).join(" ");
         const text = sent.find((each) => each.kind === "text")?.text;
         const typedThere = sharerLog().slice(logStart).includes("Typed ");
-        check("32 keys and text leave the helper's page as sent", keys === "AltLeft+ Tab+ Tab- AltLeft-" && text === "Hello there" && !typedThere, `keys ${keys}, text ${text}, typed on the sharer ${typedThere}`);
+        const picture = await helper.until(`[...document.querySelectorAll(".mud-chip")].map((each) => each.innerText.trim()).find((each) => each.includes("×"))`, 5).catch(() => "none");
+        check("32 typed text leaves the helper's page as sent", text === "Hello there" && !typedThere && /^\d+ × \d+ · /.test(picture ?? ""), `text ${text}, typed on the sharer ${typedThere}, picture chip ${picture}`);
     }],
     ["a click of theirs never presses the bar", async () => {
         sharerTouch();
@@ -697,7 +687,7 @@ const cases = [
         await pointAt(shareX, shareY, "mousePressed");
         await pointAt(shareX, shareY, "mouseReleased");
         const caught = (await catching).stdout.trim();
-        const notPaused = !barSays("Sharing is paused");
+        const notPaused = !barButton("Resume");
         const solidAfter = (barWindow()?.style & 0x20) === 0;
         check("34 the bar lets their click through to what lies beneath", solidUnderTheirPointer && caught !== "none" && notPaused && solidAfter, `solid while they hover ${solidUnderTheirPointer}, beneath got ${caught}, bar untouched ${notPaused}, solid after ${solidAfter}`);
     }],
@@ -771,15 +761,27 @@ const cases = [
         const start = Date.now();
         const freezing = freeze("a", 24);
         const lost = await helper.until(`document.querySelector(".remote")?.dataset.notice === "lost"`, 30).then(() => true, () => false);
+
+        // The Sharer Knows Meanwhile, Its Bar's Dot Amber
+        let barTold = false;
+        for (let tries = 0; tries < 10 && !barTold; tries++) {
+            barTold = sharerLog().slice(logs.a).includes("Lost The Picture's Link, Reconnecting");
+            if (!barTold) await wait(1000);
+        }
         await freezing;
         const back = await helper.until(`document.querySelector(".remote") && !document.querySelector(".remote").dataset.notice`, 60).then(() => true, () => false);
+        let barBack = false;
+        for (let tries = 0; tries < 15 && !barBack; tries++) {
+            barBack = sharerLog().slice(logs.a).includes("Got The Picture's Link Back");
+            if (!barBack) await wait(1000);
+        }
         const framesBefore = await frames();
         jiggle(screen);
         await wait(2000);
         const framesAfter = await frames();
         const resumed = [sharerLog().slice(logs.a), helperLog().slice(logs.b)].map((each) => each.includes("Resumed The Session"));
         const stillLive = await helper.evaluate(`!!document.getElementById("remote-screen")`);
-        check("40 a frozen network comes back on its own", lost && back && stillLive && framesAfter > framesBefore, `lost ${lost}, back ${back} after ${seconds(start)} s, resumed sharer ${resumed[0]} helper ${resumed[1]}, frames ${framesBefore} -> ${framesAfter}`);
+        check("40 a frozen network comes back on its own", lost && barTold && back && barBack && stillLive && framesAfter > framesBefore, `lost ${lost}, bar reconnecting ${barTold}, back ${back} after ${seconds(start)} s, bar back ${barBack}, resumed sharer ${resumed[0]} helper ${resumed[1]}, frames ${framesBefore} -> ${framesAfter}`);
         await stopFromPage();
         await helperOff(15);
     }],
@@ -816,23 +818,35 @@ const cases = [
         const want = "Hello there, ünïcödé €\r\nLine two\tTabbedy";
         check("42 typed text and keys reach a text box on their screen", text === want && !closed, `got ${JSON.stringify(text)}`);
     }],
-    ["the keys menu reaches their screen", async () => {
-        const typing = typist();
-        await wait(2500);
-        await clickTypist();
-        await keysMenu("Alt+Tab");
-        await wait(800);
-        const switched = foreground() !== "powershell";
-        await clickTypist();
-        await keysMenu("Windows Key");
-        await wait(1500);
-        const start = foreground();
-        await press("Escape");
-        await wait(800);
-        await clickTypist();
-        await keysMenu("Alt+F4");
-        const { lost, closed } = await typist.finish(typing);
-        check("43 the keys menu reaches their screen", switched && lost > 0 && ["StartMenuExperienceHost", "SearchHost"].includes(start) && closed, `Alt+Tab left the box ${switched}, Windows Key opened ${start}, Alt+F4 closed the box ${closed}`);
+    ["every key on the helper's keyboard goes to their PC", async () => {
+        // A Real Click On Its Title Bar Brings It Forward
+        const [left, top] = helperWindow();
+        const [titleX, titleY] = [left + 160, top + 28];
+        const under = windowAt(titleX, titleY);
+        if (under !== "LetsControl") throw new Error(`the helper's title bar is not under the pointer (${under}), nothing pressed`);
+        click(titleX, titleY);
+        await wait(600);
+        await helper.evaluate(`document.querySelector(".remote").focus()`);
+        await wait(600);
+        await muzzle();
+
+        // Real Keys, Only While The Helper's Window Is In Front
+        const helperId = sandboxProcess("b");
+        const inFront = () => ps(`$p = 0; [E.U]::GetWindowThreadProcessId([E.U]::GetForegroundWindow(), [ref]$p) | Out-Null; $p`) === String(helperId);
+        const keys = { win: [0x5b, 0x5b, 1], alt: [0x12, 0x38, 0], tab: [0x09, 0x0f, 0], f4: [0x73, 0x3e, 0], a: [0x41, 0x1e, 0] };
+        for (const chord of [["win"], ["alt", "tab"], ["alt", "f4"], ["a"]]) {
+            if (!inFront()) throw new Error("the helper's window is not in front, nothing pressed");
+            const downs = chord.map((name) => `[E.U]::keybd_event(${keys[name][0]}, ${keys[name][1]}, ${keys[name][2]}, [System.UIntPtr]::Zero);`);
+            const ups = [...chord].reverse().map((name) => `[E.U]::keybd_event(${keys[name][0]}, ${keys[name][1]}, ${keys[name][2] | 2}, [System.UIntPtr]::Zero);`);
+            ps(`${downs.join(" ")} Start-Sleep -Milliseconds 60; ${ups.join(" ")}`);
+            await wait(600);
+        }
+        const front = inFront();
+        const open = await helper.evaluate(`!!document.getElementById("remote-screen")`);
+        const sent = (await unmuzzle()).filter((each) => each.kind === "key").map((each) => `${each.code}${each.down ? "+" : "-"}`).join(" ");
+        const want = "MetaLeft+ MetaLeft- AltLeft+ Tab+ Tab- AltLeft- AltLeft+ F4+ F4- AltLeft- KeyA+ KeyA-";
+        goHome();
+        check("43 every key on the helper's keyboard goes to their PC", sent === want && front && open, `sent ${sent}, helper still in front ${front}, still open ${open}`);
         await stopFromPage();
         await helperOff(15);
     }],
@@ -840,11 +854,15 @@ const cases = [
         await session("Allow Control");
         await wait(1500);
         const before = sharedScreen();
+
+        // Only The Shared Monitor Changes, Smaller In Its Own Shape
+        const device = sharerLog().split(/\r?\n/).filter((each) => each.includes("Shared screen:")).at(-1).match(/Device = (\S+),/)[1];
+        const smaller = before.width > before.height ? [1920, 1080] : [1080, 1920];
         const measured = [];
         try {
-            for (const [width, height] of [[1920, 1080], [0, 0]]) {
+            for (const [width, height] of [smaller, [0, 0]]) {
                 const resolution = path.join(tests, "Set-Resolution.ps1");
-                execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", resolution, ...(width ? ["-Width", String(width), "-Height", String(height)] : ["-Reset"])], { windowsHide: true });
+                execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", resolution, "-Device", device, ...(width ? ["-Width", String(width), "-Height", String(height)] : ["-Reset"])], { windowsHide: true });
                 await wait(4000);
                 const screen = sharedScreen();
                 const frame = sharerWindows().find((each) => each.visible && each.title === "LetsControl Frame");
@@ -862,7 +880,7 @@ const cases = [
             execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(tests, "Set-Resolution.ps1"), "-Reset"], { windowsHide: true });
             goHome();
         }
-        const ok = measured.length === 2 && measured[0].size === "1920 x 1080" && measured[1].size === `${before.width} x ${before.height}` && measured.every((each) => each.fits && each.lands);
+        const ok = measured.length === 2 && measured[0].size === `${smaller[0]} x ${smaller[1]}` && measured[1].size === `${before.width} x ${before.height}` && measured.every((each) => each.fits && each.lands);
         check("44 a real resolution change moves clicks and the frame with it", ok, JSON.stringify(measured));
         await stopFromPage();
         await helperOff(15);
@@ -1076,6 +1094,143 @@ const cases = [
         await wait(1500);
         const said = await toasts(helper);
         check("56 Enter in the code field and Connect at once join once", reached && !said.includes("Nobody is waiting"), said);
+    }],
+    ["the question card calls the sharer", async () => {
+        await enter((await code()).replace(/ /g, ""));
+        const reached = await asked();
+        await wait(800);
+        const shown = !!cardWindow();
+        await answer("Deny");
+        await wait(800);
+        const goneOnAnswer = !cardWindow();
+
+        // Asked Again, Open Brings The Window Forward
+        await enter((await code()).replace(/ /g, ""));
+        await asked();
+        await wait(800);
+        const open = (card().buttons ?? []).find((each) => each.name === "Open");
+        const under = open ? windowAt(open.x, open.y) : "";
+        if (under !== "LetsControl Question") throw new Error(`the card is not under the pointer (${under}), nothing clicked`);
+        click(open.x, open.y);
+        await wait(1000);
+        const front = foreground();
+        const goneOnOpen = !cardWindow();
+        const stillAsked = await asked(2);
+        await answer("Deny");
+        goHome();
+        check("57 the question card calls the sharer", reached && shown && goneOnAnswer && front === "LetsControl.Desktop" && goneOnOpen && stillAsked, `shown ${shown}, gone once answered ${goneOnAnswer}, Open brought ${front} forward, gone ${goneOnOpen}, question still up ${stillAsked}`);
+    }],
+    ["the bar moves to the corner and back", async () => {
+        await session("View Only");
+        await wait(1500);
+        const screen = sharedScreen();
+        const middle = bar().window?.left;
+        const move = () => barButton("Move to the Corner") ?? barButton("Move to the Middle");
+
+        // Their Marked Click Never Moves It
+        markedClick(move().x, move().y);
+        await wait(800);
+        const stayed = bar().window?.left === middle;
+        click(move().x, move().y);
+        await wait(800);
+        const cornered = bar().window;
+        const saved = () => JSON.parse(fs.readFileSync(path.join(os.tmpdir(), "LetsControl Tests", "sandbox-a", "AppData", "LetsControl Debug", "settings.json"), "utf8")).BarInCorner;
+        const savedCorner = saved();
+        await stopFromPage();
+        await helperOff(15);
+
+        // The Next Session Starts Where It Was Left
+        await session("View Only");
+        await wait(1500);
+        const kept = bar().window?.left === cornered.left;
+        click(move().x, move().y);
+        await wait(800);
+        const back = bar().window?.left === middle && saved() === false;
+        goHome();
+        check("58 the bar moves to the corner and back", stayed && cornered.left < screen.left + 10 && savedCorner && kept && back, `middle at ${middle}, marked click stayed ${stayed}, corner at ${cornered.left} on a screen from ${screen.left}, saved ${savedCorner}, kept next session ${kept}, back ${back}`);
+        await stopFromPage();
+        await helperOff(15);
+    }],
+    ["control changed while the link is down reaches the helper", async () => {
+        await session("Allow Control");
+        await wait(1500);
+        const freezing = freeze("b", 9);
+        await wait(5000);
+        await switchControl();
+        await freezing;
+        const healed = await helper.until(`document.querySelector(".remote") && !document.querySelector(".remote").dataset.notice`, 60).then(() => true, () => false);
+        const told = await chipIs("View Only");
+        const said = sharerLog().includes("Got The Picture's Link Back");
+        check("59 control changed while the link is down reaches the helper", healed && told, `healed ${healed}, helper reads ${await chip()}, sharer told again ${said}`);
+        await stopFromPage();
+        await helperOff(15);
+    }],
+    ["nothing moves while texts change", async () => {
+        await session("View Only");
+        await wait(1000);
+
+        // Where Everything Sits But The Chips That Change Themselves
+        const layout = async () => {
+            const read = bar();
+            const shared = Object.fromEntries((read.buttons ?? []).map((each, index) => [`bar button ${index}`, `${each.x},${each.y}`]));
+            for (const text of read.texts ?? []) {
+                if (["View Only", "In Control"].includes(text.name)) shared["bar mode left"] = `${Math.round(text.x - text.width / 2)}`;
+            }
+            const page = await helper.evaluate(`Object.fromEntries([...document.querySelectorAll(".header-row > *, .mud-appbar .mud-icon-button")].filter((each) => !each.matches(".picture-chip, .flex-grow-1") && !each.querySelector(".picture-chip")).map((each, index) => { const r = each.getBoundingClientRect(); return ["page " + (each.getAttribute("aria-label") ?? each.className.split(" ")[0]) + " " + index, Math.round(r.left * 4) / 4 + "," + Math.round(r.top * 4) / 4]; }))`);
+            return { window: read.window ? `${read.window.left},${read.window.top},${read.window.width},${read.window.height}` : "none", ...shared, ...page };
+        };
+        const first = await layout();
+        const moved = new Set();
+        const seen = new Set();
+        const steps = { 4: switchControl, 8: switchPause, 12: switchPause, 16: switchControl, 20: () => helperButton("Ask for Control"), 26: switchControl, 30: switchControl, 34: () => freeze("a", 8) };
+        const start = Date.now();
+        while (Date.now() - start < 75000) {
+            const second = Math.floor((Date.now() - start) / 1000);
+            if (steps[second]) {
+                const step = steps[second];
+                delete steps[second];
+                step();
+            }
+            const now = await layout();
+            // Read Through UI Automation, Edges Round Either Way
+            for (const [name, place] of Object.entries(now)) if (first[name] !== place && !(name.endsWith("left") && Math.abs(Number(first[name]) - Number(place)) <= 1)) moved.add(`${name} ${first[name]} -> ${place}`);
+            for (const text of bar().texts ?? []) seen.add(text.name.replace(/\d+/g, "#"));
+            await wait(700);
+        }
+        check("60 nothing moves while texts change", moved.size === 0, `${moved.size ? [...moved].slice(0, 6).join("; ") : "every position held"}, the bar read ${[...seen].join(" | ")}`);
+        await stopFromPage();
+        await helperOff(15);
+    }],
+    ["the bar rises over a window brought to the front", async () => {
+        await session("View Only");
+        await wait(1500);
+
+        // A Topmost Test Box Over The Bar, Reaching Below It
+        const place = bar().window;
+        const button = barButton("Stop Sharing");
+        const box = { left: place.left, top: place.top, width: place.width, height: place.height + 200 };
+        fs.rmSync(typistDone, { force: true });
+        const typing = run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(tests, "Catch-Typing.ps1"), "-Left", String(box.left), "-Top", String(box.top), "-Width", String(box.width), "-Height", String(box.height), "-Seconds", "40", "-Done", typistDone], { windowsHide: true });
+        await wait(2500);
+        const [boxX, boxY] = [box.left + 40, box.top + box.height - 40];
+        const [helperLeft, helperTop] = helperWindow();
+        const results = [];
+        for (const pause of [1300, 1650, 1950]) {
+            // Each Click Only On The Test's Own Windows
+            const under = windowAt(boxX, boxY);
+            if (under !== "LetsControl Typing Test") throw new Error(`the test box is not under the pointer (${under}), nothing clicked`);
+            click(boxX, boxY);
+            await wait(200);
+            results.push(windowAt(button.x, button.y));
+            if (windowAt(helperLeft + 160, helperTop + 28) === "LetsControl") click(helperLeft + 160, helperTop + 28);
+            await wait(pause);
+        }
+        fs.writeFileSync(typistDone, "");
+        await typing.catch(() => null);
+        goHome();
+        check("61 the bar rises over a window brought to the front", results.every((each) => each === "LetsControl"), `on top 200 ms after each click: ${results.join(", ")}`);
+        await stopFromPage();
+        await helperOff(15);
     }],
 ];
 

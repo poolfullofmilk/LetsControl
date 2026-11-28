@@ -18,45 +18,22 @@
                     @(Controlling.ControlAllowed ? "In Control" : "View Only")
                 </MudChip>
                 <MudSpacer />
+                @if (Controlling.State == ControlState.Live)
+                {
+                    <PictureQuality />
+                }
                 @if (Controlling.ControlAllowed)
                 {
-                    @* Keys Menu *@
-                    <MudMenu @ref="_keysMenu"
-                             Dense
-                             AnchorOrigin="Origin.BottomRight"
-                             TransformOrigin="Origin.TopRight">
-                        <ActivatorContent>
-                            @* Keys Button *@
-                            <IconButton Icon="@Icons.Material.Rounded.Keyboard"
-                                        Text="Keys"
-                                        Disabled="@(Controlling.State != ControlState.Live)"
-                                        OnClick="OpenKeysAsync" />
-                        </ActivatorContent>
-                        <ChildContent>
-                            @* Type Text *@
-                            <MudMenuItem Icon="@Icons.Material.Rounded.TextFields"
-                                         Label="Type Text"
-                                         OnClick="TypeTextAsync" />
-                            <MudDivider />
-                            @* Windows Key *@
-                            <MudMenuItem Icon="@Icons.Material.Rounded.Window"
-                                         Label="Windows Key"
-                                         OnClick="@(() => Controlling.SendKeysAsync("MetaLeft"))" />
-                            @* Alt Tab *@
-                            <MudMenuItem Icon="@Icons.Material.Rounded.Tab"
-                                         Label="Alt+Tab"
-                                         OnClick="@(() => Controlling.SendKeysAsync("AltLeft", "Tab"))" />
-                            @* Alt F4 *@
-                            <MudMenuItem Icon="@Icons.Material.Rounded.Close"
-                                         Label="Alt+F4"
-                                         OnClick="@(() => Controlling.SendKeysAsync("AltLeft", "F4"))" />
-                        </ChildContent>
-                    </MudMenu>
+                    @* Type Text Button *@
+                    <IconButton Icon="@Icons.Material.Rounded.Keyboard"
+                                Text="Type Text"
+                                Disabled="@(Controlling.State != ControlState.Live)"
+                                OnClick="TypeTextAsync" />
                 }
                 else
                 {
                     @* Ask Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.PanTool"
+                    <IconButton Icon="@Icons.Material.Rounded.Mouse"
                                 Text="Ask for Control"
                                 Disabled="@(Controlling.State != ControlState.Live || Controlling.Asked)"
                                 OnClick="Controlling.AskForControlAsync" />

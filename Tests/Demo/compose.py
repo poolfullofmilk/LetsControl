@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 record, demo, output = sys.argv[1], sys.argv[2], sys.argv[3]
 events = json.load(open(os.path.join(record, "events.json"), encoding="utf-8"))
@@ -73,6 +73,10 @@ def latest(times, t):
     return max(0, bisect.bisect_right(times, t) - 1)
 
 
+def filmed_bar(index):
+    return Image.open(os.path.join(demo, "left", bar_frames[index]["file"])).convert("RGB").crop((place["left"], place["top"], place["right"], place["bottom"]))
+
+
 def sharing_screen(t):
     frame = left[latest(times_left, t)]
     image = Image.open(os.path.join(record, "left", frame["file"])).convert("RGB")
@@ -80,8 +84,13 @@ def sharing_screen(t):
     draw = ImageDraw.Draw(image)
     if events["live"] <= t < events.get("stopped", events["end"]):
         # Out Of Captures, So Drawn Where The Sharer Sees Them
-        filmed = bar_frames[latest(bar_times, bar_events["live"] + t - events["live"])]
-        bar = Image.open(os.path.join(demo, "left", filmed["file"])).crop((place["left"], place["top"], place["right"], place["bottom"]))
+        index = latest(bar_times, bar_events["live"] + t - events["live"])
+        bar = filmed_bar(index)
+
+        # A Frame Caught Between A Click And The Bar Rising Is Skipped
+        while index > 0 and ImageStat.Stat(bar).stddev[0] < 12:
+            index -= 1
+            bar = filmed_bar(index)
         image.paste(bar, (place["left"], place["top"]))
         frame_width = round(3 * SCALE)
         for inset in range(frame_width):

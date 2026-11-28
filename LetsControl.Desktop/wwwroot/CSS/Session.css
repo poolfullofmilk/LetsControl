@@ -22,11 +22,6 @@
     user-select: text;
 }
 
-/* Counting Digits Never Shift Their Row */
-.tabular {
-    font-variant-numeric: tabular-nums;
-}
-
 /* Their Screen, Centred In Its Room At Its Own Shape */
 .remote {
     position: relative;

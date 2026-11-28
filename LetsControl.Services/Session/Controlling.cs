@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
+using LetsControl.Data.ViewModels;
 using LetsControl.Services.Storage;
 using Microsoft.JSInterop;
 using NLog;
@@ -34,6 +35,12 @@ public sealed class Controlling
     public bool ActualSize { get; private set; }
 
     public bool Asked { get; private set; }
+
+    // Their Picture Has The Keyboard In The Helper's Window
+    public bool RemoteFocused { get; private set; }
+
+    // Every Key Goes To Them, Windows And Alt Tab Included
+    public bool KeysCaptured => State == ControlState.Live && ControlAllowed && RemoteFocused;
 
     public event Action? Changed;
 
@@ -213,6 +220,7 @@ public sealed class Controlling
             ControlAllowed = false;
             ActualSize = false;
             Asked = false;
+            RemoteFocused = false;
             _partnerLeft = false;
             Set(ControlState.Off);
         }
@@ -256,9 +264,36 @@ public sealed class Controlling
         return _page?.CallAsync("letsControl.typeText", text) ?? Task.CompletedTask;
     }
 
-    public Task SendKeysAsync(params string[] codes)
+    public Task SendKeyAsync(string code, bool down)
     {
-        return _page?.CallAsync("letsControl.sendKeys", (object)codes) ?? Task.CompletedTask;
+        // A Key Windows Would Catch, Caught First And Sent Over
+        return _page?.CallAsync("letsControl.key", code, down) ?? Task.CompletedTask;
+    }
+
+    public async Task<PictureInfo?> ReadPictureAsync()
+    {
+        try
+        {
+            return State == ControlState.Live && _page is not null
+                ? await _page.InvokeAsync<PictureInfo?>("letsControl.picture")
+                : null;
+        }
+        catch (Exception exception)
+            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Read Again Next Second
+            return null;
+        }
+    }
+
+    [JSInvokable]
+    public void OnFocus(bool focused)
+    {
+        if (focused != RemoteFocused)
+        {
+            RemoteFocused = focused;
+            Changed?.Invoke();
+        }
     }
 
     public async Task AskForControlAsync()

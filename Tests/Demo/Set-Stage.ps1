@@ -43,7 +43,10 @@ $width = [int]($main.Width * 0.625)
 $height = [int]($main.Height * 0.695)
 $helperPlace = if ($other) { @($other.Bounds.X, $other.Bounds.Y, [Math]::Min($width, $other.Bounds.Width), $height) } else { @([int]($main.Width * 0.375), [int]($main.Height * 0.305), $width, $height) }
 $placed = @{}
-foreach ($pair in @(@("a", 9301, @(0, 0, $width, $height)), @("b", 9302, $helperPlace))) {
+$sharerPlace = @([int](($main.Width - $width) / 2), [int](($main.Height - $height) / 2), $width, $height)
+foreach ($pair in @(@("a", 9301, $sharerPlace), @("b", 9302, $helperPlace))) {
+    # Default Settings, Never A Test Relay Left Behind
+    Remove-Item "$work\sandbox-$($pair[0])\AppData\LetsControl Debug\settings.json" -ErrorAction SilentlyContinue
     $env:LETSCONTROL_ROOT = "$work\sandbox-$($pair[0])"
     $env:LETSCONTROL_DEBUG_PORT = "$($pair[1])"
     $env:LETSCONTROL_SCREEN = if ($other) { "Screen 1" } else { "Entire screen" }

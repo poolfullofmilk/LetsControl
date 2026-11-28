@@ -16,13 +16,23 @@
     let actual = false;
     let signals = Promise.resolve();
     let detachInput = () => {};
+    let pressKey = () => {};
     let sent = 0;
     let newest = 0;
+    let counted = null;
 
     // Sharpest For Screens First, The Helper's Answer Decides
     const codecOrder = ["video/AV1", "video/VP9", "video/H264", "video/VP8"];
     const prefer = (transceiver, codecs) =>
         transceiver.setCodecPreferences(codecOrder.flatMap((type) => codecs.filter((codec) => codec.mimeType === type)).concat(codecs.filter((codec) => !codecOrder.includes(codec.mimeType))));
+
+    // Busy Text Stays Sharp: 30 Mbps Most, 10 To Start
+    const mostBitrate = 30_000_000;
+    const startBitrate = 10_000_000;
+    const quickStart = (description) =>
+        track && description.type === "answer"
+            ? { type: description.type, sdp: description.sdp.replace(/^(a=fmtp:\d+ (?!apt=)[^\r\n]*)/gm, `$1;x-google-start-bitrate=${startBitrate / 1000};x-google-max-bitrate=${mostBitrate / 1000}`) }
+            : description;
 
     const tell = (method, ...values) => app?.invokeMethodAsync(method, ...values).catch(() => {});
     const signal = (message) => tell("OnSignal", JSON.stringify(message));
@@ -75,7 +85,7 @@
     };
 
     const open = (dotnet, ice) => {
-        [app, ended, control, paused, notice, lost, signals, sent, newest] = [dotnet, false, false, false, null, false, Promise.resolve(), 0, 0];
+        [app, ended, control, paused, notice, lost, signals, sent, newest, counted] = [dotnet, false, false, false, null, false, Promise.resolve(), 0, 0, null];
         connection = new RTCPeerConnection({ iceServers: JSON.parse(ice), bundlePolicy: "max-bundle" });
         connection.onicecandidate = ({ candidate }) => candidate && signal({ candidate: candidate.toJSON() });
         connection.onconnectionstatechange = () => {
@@ -176,6 +186,15 @@
             for (const key of held) say(/^b\d$/.test(key) ? numbered({ kind: "up", button: Number(key[1]), ...last }) : { kind: "key", code: key, down: false });
             held.clear();
         };
+        // The Page's Keys And Those Caught Before Windows, One Path
+        pressKey = (code, down) => {
+            if (down && allowed()) {
+                held.add(code);
+                say({ kind: "key", code, down: true });
+            } else if (!down && held.delete(code)) {
+                say({ kind: "key", code, down: false });
+            }
+        };
         const listeners = {
             pointermove: (event) => {
                 if (onScrollbar(event)) return;
@@ -205,23 +224,27 @@
             keydown: (event) => {
                 event.preventDefault();
                 // Outside Full Screen The Windows Key Opens Their Own Start
-                if (!allowed() || (event.code.startsWith("Meta") && !document.fullscreenElement)) return;
-                held.add(event.code);
-                say({ kind: "key", code: event.code, down: true });
+                if (!event.code.startsWith("Meta") || document.fullscreenElement) pressKey(event.code, true);
             },
             keyup: (event) => {
                 event.preventDefault();
-                if (held.delete(event.code)) say({ kind: "key", code: event.code, down: false });
+                pressKey(event.code, false);
             },
             contextmenu: (event) => event.preventDefault(),
+            // The App Catches Every Key While Their Picture Has Focus
+            focus: () => tell("OnFocus", true),
             // Leaving Releases Everything Held, Buttons Where The Pointer Was
-            blur: release,
+            blur: () => {
+                release();
+                tell("OnFocus", false);
+            },
         };
         for (const [type, listener] of Object.entries(listeners)) box.addEventListener(type, listener, { passive: false });
         box.focus();
         detachInput = () => {
             cancelAnimationFrame(frame);
             for (const [type, listener] of Object.entries(listeners)) box.removeEventListener(type, listener);
+            pressKey = () => {};
             detachInput = () => {};
         };
     };
@@ -256,7 +279,7 @@
             const parameters = sender.getParameters();
             parameters.degradationPreference = "maintain-resolution";
             // A Cap Of 60 Drops Frames, Capture Stops There Anyway
-            for (const encoding of parameters.encodings) Object.assign(encoding, { maxBitrate: 8_000_000, maxFramerate: 120 });
+            for (const encoding of parameters.encodings) Object.assign(encoding, { maxBitrate: mostBitrate, maxFramerate: 120 });
             await sender.setParameters(parameters).catch(() => {});
             return sizeOf(track);
         },
@@ -356,7 +379,7 @@
                     const { description, candidate } = JSON.parse(json);
                     if (!connection) return;
                     if (description) {
-                        await connection.setRemoteDescription(description);
+                        await connection.setRemoteDescription(quickStart(description));
                         if (description.type === "offer") {
                             for (const transceiver of connection.getTransceivers()) prefer(transceiver, RTCRtpReceiver.getCapabilities("video").codecs);
                             await connection.setLocalDescription();
@@ -375,12 +398,8 @@
         // Helper: Typed On Their PC As Characters, Whatever Their Layout
         typeText: (text) => control && !paused && say({ kind: "text", text }),
 
-        // Helper: Keys Their Windows Would Catch, Pressed Then Let Go
-        sendKeys: (codes) => {
-            if (!control || paused) return;
-            for (const code of codes) say({ kind: "key", code, down: true });
-            for (const code of [...codes].reverse()) say({ kind: "key", code, down: false });
-        },
+        // Helper: A Key The App Caught Before Windows Could
+        key: (code, down) => pressKey(code, down),
 
         // Helper: Asks For Control On The Sharer's Bar
         ask: () => say({ kind: "ask" }),
@@ -396,6 +415,17 @@
             stopping = true;
             say(reason ? { kind: "bye", reason } : { kind: "bye" });
             end("stopped");
+        },
+
+        // Helper: Their Picture's Size, And Frames Shown Since Last Asked
+        picture: async () => {
+            const video = document.getElementById("remote-screen");
+            if (!connection || !video?.videoWidth) return null;
+            const inbound = [...(await connection.getStats()).values()].find((each) => each.type === "inbound-rtp" && each.kind === "video");
+            const now = { time: performance.now(), frames: inbound?.framesDecoded ?? 0 };
+            const fps = counted && now.frames >= counted.frames ? Math.round(((now.frames - counted.frames) * 1000) / (now.time - counted.time)) : 0;
+            counted = now;
+            return { width: video.videoWidth, height: video.videoHeight, fps };
         },
 
         // Codec, Encoder, Frames, Bitrate And Round Trip, For Tests

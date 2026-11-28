@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using LetsControl.Data.Helpers;
 using LetsControl.Data.ViewModels;
 
 namespace LetsControl.Services.Input;
@@ -14,6 +15,30 @@ public static unsafe partial class ScreenMap
 
     // How Many Monitors Windows Shows, For Switch Screen
     public static int Count => Monitors().Count;
+
+    public static ScreenBounds AtPointer()
+    {
+        // Where People Look, Else The Main Monitor
+        var monitors = Monitors();
+        if (
+            AppInfo.TestSwitch("LETSCONTROL_ONLY_SCREEN") is { } only
+            && monitors.FirstOrDefault(screen => screen.Device == only) is { Width: > 0 } guarded
+        )
+        {
+            // Tests On A Shared PC Stay On Their Own Screen
+            return guarded;
+        }
+
+        var pointed = GetCursorPos(out var point)
+            ? monitors.FirstOrDefault(screen =>
+                point.X >= screen.Left
+                && point.X < screen.Left + screen.Width
+                && point.Y >= screen.Top
+                && point.Y < screen.Top + screen.Height
+            )
+            : default;
+        return pointed.Width > 0 ? pointed : Pick(monitors, null, 0, 0);
+    }
 
     public static ScreenBounds Find(string? trackId, int width, int height)
     {
@@ -156,4 +181,15 @@ public static unsafe partial class ScreenMap
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetMonitorInfoW(nint monitor, MonitorInfo* info);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out Point point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
 }

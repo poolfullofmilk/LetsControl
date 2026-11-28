@@ -168,6 +168,12 @@ public static partial class InputInjector
         ["NumLock"] = (0x90, Extended),
     };
 
+    // The Same Table Read Backwards, For The Helper's Own Keyboard
+    private static readonly Dictionary<ushort, string> s_codesByScan = s_scanCodes.ToDictionary(
+        pair => pair.Value,
+        pair => pair.Key
+    );
+
     // Held Now, Let Go When Control Or The Session Ends
     private static readonly HashSet<string> s_keysDown = [];
     private static readonly HashSet<int> s_buttonsDown = [];
@@ -255,6 +261,19 @@ public static partial class InputInjector
 
         s_keysDown.Clear();
         s_buttonsDown.Clear();
+    }
+
+    public static string? CodeOf(uint scan, bool extended, uint virtualKey)
+    {
+        // A Key On This Keyboard, Named Like The Page
+        if (s_virtualKeys.FirstOrDefault(pair => pair.Value.Key == virtualKey).Key is { } named)
+        {
+            return named;
+        }
+
+        return s_codesByScan.GetValueOrDefault(
+            (ushort)((scan & 0xFFu) | (extended ? 0xE000u : 0u))
+        );
     }
 
     private static bool IsKnown(string code)
@@ -398,7 +417,15 @@ public static partial class InputInjector
             && TextInputs("a\r\n\u00E9").Count() == 6
             && TextInputs(new string('x', MostText + 5)).Count() == MostText * 2
             && TextInputs("\n").First().Data.Keyboard is { Scan: 0x1C, Flags: ScanCode }
-            && TextInputs("\u00E9").Last().Data.Keyboard is { Scan: 0xE9, Flags: Unicode | KeyUp };
+            && TextInputs("\u00E9").Last().Data.Keyboard is { Scan: 0xE9, Flags: Unicode | KeyUp }
+            && CodeOf(0x5B, true, 0x5B) == "MetaLeft"
+            && CodeOf(0x0F, false, 0x09) == "Tab"
+            && CodeOf(0x21D, false, 0xA2) == "ControlLeft"
+            && CodeOf(0x45, true, 0x90) == "NumLock"
+            && CodeOf(0x45, false, 0x13) == "Pause"
+            && CodeOf(0x1C, true, 0x0D) == "NumpadEnter"
+            && CodeOf(0x7F, false, 0) is null
+            && s_scanCodes.All(pair => CodeOf(pair.Value, pair.Value > 0xFF, 0) == pair.Key);
     }
 
     [StructLayout(LayoutKind.Sequential)]

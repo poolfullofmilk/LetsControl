@@ -31,6 +31,7 @@ public sealed class Peer : IAsyncDisposable
     private readonly ClientWebSocket _socket;
     private readonly SemaphoreSlim _sending = new(1, 1);
     private SecureChannel? _channel;
+    private Task<ValueWebSocketReceiveResult>? _receiving;
     private bool _disposed;
 
     private Peer(ClientWebSocket socket)
@@ -193,10 +194,18 @@ public sealed class Peer : IAsyncDisposable
                     null,
                     limit.Token
                 );
+
+                // A Pending Read Makes Disposing Reset, Losing Our Last Words
+                await DrainAsync(limit.Token);
             }
         }
         catch (Exception exception)
-            when (exception is WebSocketException or OperationCanceledException or IOException)
+            when (exception
+                    is WebSocketException
+                        or OperationCanceledException
+                        or IOException
+                        or InvalidOperationException
+            )
         {
             // Already Gone, Nothing Else To Do
         }
@@ -297,6 +306,23 @@ public sealed class Peer : IAsyncDisposable
         await _socket.SendAsync(message, WebSocketMessageType.Binary, true, cancellation);
     }
 
+    private async Task DrainAsync(CancellationToken cancellation)
+    {
+        // The Relay Read Everything Once It Closes Its End
+        var buffer = new byte[256];
+        while (_socket.State == WebSocketState.CloseSent)
+        {
+            if (_receiving is { IsCompleted: false } pending)
+            {
+                await pending.WaitAsync(cancellation);
+            }
+            else
+            {
+                await _socket.ReceiveAsync(buffer, cancellation);
+            }
+        }
+    }
+
     private async Task<(WebSocketMessageType Type, byte[] Message)> ReceiveMessageAsync(
         CancellationToken cancellation
     )
@@ -310,7 +336,9 @@ public sealed class Peer : IAsyncDisposable
                 throw new InvalidDataException("Message Too Big");
             }
 
-            var result = await _socket.ReceiveAsync(buffer.AsMemory(length), cancellation);
+            var receiving = _socket.ReceiveAsync(buffer.AsMemory(length), cancellation).AsTask();
+            _receiving = receiving;
+            var result = await receiving;
             if (result.MessageType == WebSocketMessageType.Close)
             {
                 throw new RelayClosedException(_socket.CloseStatusDescription);

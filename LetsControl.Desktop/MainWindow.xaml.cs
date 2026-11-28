@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Shell;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
     private Size _windowedSize;
     private ShareState _shownState;
     private SessionBar? _bar;
+    private QuestionCard? _card;
     private uint _browserProcessId;
     private bool _ending;
 
@@ -46,8 +48,22 @@ public partial class MainWindow : Window
         _sharing.Pointing += (x, y, clicking) => _bar?.HelperAt(x, y, clicking);
         _sharing.PointerShown += (x, y) => _bar?.ShowPointer(x, y);
         _sharing.PointerHidden += () => _bar?.HidePointer();
+
+        // In Control, Their Picture Focused, Every Key Is Theirs
+        _controlling.Changed += () =>
+            Dispatcher.InvokeAsync(() =>
+                KeyboardCapture.Set(
+                    _controlling.KeysCaptured,
+                    new WindowInteropHelper(this).Handle,
+                    () => WindowStyle == WindowStyle.None,
+                    (code, down) => _ = _controlling.SendKeyAsync(code, down)
+                )
+            );
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
+
+        // The Question In Front, Its Card Has Done Its Job
+        Activated += (_, _) => CloseCard();
         SourceInitialized += (_, _) =>
         {
             WindowCaptionTheme.Apply(this);
@@ -55,7 +71,7 @@ public partial class MainWindow : Window
             // The Demo's Helper Copy Stays Out Of The Shared Screen
             if (AppInfo.TestSwitch("LETSCONTROL_HIDE_WINDOW") is not null)
             {
-                SessionBar.KeepOutOfCaptures(this);
+                Overlay.KeepOutOfCaptures(this);
             }
 
             // Opens Where And How It Was Left
@@ -205,6 +221,22 @@ public partial class MainWindow : Window
         if (state == ShareState.Asking && _shownState != ShareState.Asking)
         {
             ShowInFront();
+
+            // Windows Keeps It Behind The App In Use
+            if (!IsActive)
+            {
+                _card = new QuestionCard(() =>
+                {
+                    ShowInFront();
+                    Activate();
+                });
+                _card.ShowOnTop();
+            }
+        }
+
+        if (state != ShareState.Asking)
+        {
+            CloseCard();
         }
 
         _shownState = state;
@@ -237,6 +269,12 @@ public partial class MainWindow : Window
         }
 
         _bar.Update();
+    }
+
+    private void CloseCard()
+    {
+        _card?.Close();
+        _card = null;
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs eventArgs)

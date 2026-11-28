@@ -65,6 +65,9 @@ public sealed class Sharing
     // No Frames Leave While Paused, Whatever The Helper's Page Does
     public bool Paused { get; private set; }
 
+    // The Picture's Link Dropped And Has Not Come Back Yet
+    public bool Reconnecting { get; private set; }
+
     public bool AskedForControl =>
         _askedAt != 0 && !ControlAllowed && Stopwatch.GetElapsedTime(_askedAt) < s_askShown;
 
@@ -275,6 +278,12 @@ public sealed class Sharing
     public void OnConnected()
     {
         _connected?.TrySetResult();
+        if (Reconnecting)
+        {
+            Reconnecting = false;
+            Changed?.Invoke();
+            _ = TellStateAgainAsync();
+        }
     }
 
     [JSInvokable]
@@ -284,12 +293,15 @@ public sealed class Sharing
         if (State == ShareState.Live)
         {
             InputInjector.ReleaseAll();
+            SetReconnecting();
         }
     }
 
     [JSInvokable]
     public void OnFailed()
     {
+        SetReconnecting();
+
         // Their Relay Link Closed First, So Their App Is Gone
         if (_partnerLeft)
         {
@@ -715,6 +727,24 @@ public sealed class Sharing
         }
     }
 
+    private void SetReconnecting()
+    {
+        if (State == ShareState.Live && !Reconnecting)
+        {
+            s_logger.Info("Lost The Picture's Link, Reconnecting");
+            Reconnecting = true;
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task TellStateAgainAsync()
+    {
+        // Back Again, Their Chips Hear Control And Pause Again
+        s_logger.Info("Got The Picture's Link Back");
+        await CallAsync("letsControl.setControl", ControlAllowed);
+        await CallAsync("letsControl.setNotice", _notice);
+    }
+
     private async Task ResumeAsync()
     {
         if (
@@ -909,6 +939,7 @@ public sealed class Sharing
         ControlAllowed = false;
         AskingToKeep = false;
         Paused = false;
+        Reconnecting = false;
         LiveSince = 0;
         _askedAt = 0;
         _notice = null;

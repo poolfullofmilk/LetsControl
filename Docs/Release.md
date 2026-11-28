@@ -8,7 +8,7 @@ The build and publish notes, the demo and how it is made, the README and how a r
 - `dotnet publish LetsControl.Desktop -c Release -o <folder>` leaves only the exe there. Without `-o`, publishing while a Debug `bin` exists beside a custom `BaseOutputPath` can pull that `bin` in as content; with `-o` and no `BaseOutputPath` it never did.
 - The lone exe test: copy the exe alone into an empty folder and start it there (`Docs/Verify.md`).
 - `.github/workflows/build.yml` builds Release with warnings as errors, runs the relay test (`node Tests/relay.mjs Release` on Node 24), `dotnet format analyzers` and `style` at info on every project and `csharpier check .` (CSharpier 1.3.0) on every push and pull request, like LetsClip's. RazorStyle and the comment and Title Case scans stay local.
-- Versions: `<Version>1.0.1</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.1` in About and the log. The next release is `1.0.2`, LetsClip's patch steps.
+- Versions: `<Version>1.0.2</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.2` in About and the log. The next release is `1.0.3`, LetsClip's patch steps.
 
 ## Releasing
 
@@ -25,7 +25,7 @@ The build and publish notes, the demo and how it is made, the README and how a r
 
 ## The Demo
 
-- `Demo.webp` at the root, the README's one picture: two screens side by side, labelled `Sharing PC` (a red dot) and `Helping PC` (a light blue dot), the whole story in about 19 s: the helper types the code the sharer shows, the sharer allows control, both sides go live with the frame and bar on the sharing PC, the helper turns a Wi-Fi switch on remotely, the sharer stops from the bar, both sides reset.
+- `Demo.webp` at the root, the README's one picture: two screens side by side, labelled `Sharing PC` (a red dot) and `Helping PC` (a light blue dot), the whole story in about 19 s: the helper types the code the sharer shows, the sharer allows control, both sides go live with the frame and bar on the sharing PC, the helper turns Night Light on remotely and the stage warms, the sharer stops from the bar, both sides reset. Until 28 November 2026 the switch was `Office Wi-Fi`, which read as the session's own network changing, and the bar going a moment later looked like a dropped link rather than Stop Sharing.
 - Made on the owner's PC by the repo's scripts, with the relay on Azure and nobody touching the PC (each pass takes the screen for about a minute). Python 3.13 and Pillow must be on `PATH` (installed for the user on 26 November 2026; Windows' `python` alias otherwise opens the Store):
 
 ```powershell
@@ -37,9 +37,10 @@ powershell -File Tests\Demo\Set-Stage.ps1 -Stop
 python Tests\Demo\compose.py "$env:TEMP\LetsControl Tests\pass2" "$env:TEMP\LetsControl Tests\pass1" Demo.webp LetsControl.Desktop\Icon.ico
 ```
 
-- `Set-Stage.ps1` builds Debug, opens `stage.html` full screen on the main monitor in Edge InPrivate (a fresh Edge profile signed itself in with the owner's Microsoft account and covered the screen with a sync dialog on 26 November 2026), starts the sharer on the main monitor (62.5% by 69.5% of it) and the helper on another monitor, sharing `Screen 1`. The stage scales its 1080p layout to any screen (`zoom` from `innerWidth / 1536`).
+- `Set-Stage.ps1` builds Debug, opens `stage.html` full screen on the main monitor in Edge InPrivate (a fresh Edge profile signed itself in with the owner's Microsoft account and covered the screen with a sync dialog on 26 November 2026), starts the sharer centred on the main monitor (62.5% by 69.5% of it) and the helper on another monitor, sharing `Screen 1`. The stage scales its 1080p layout to any screen (`zoom` from `innerWidth / 1536`).
 - Pass 1 (`bar`) runs the story with the bar kept in captures and films the screen ten times a second (`grab.py`), then photographs it once (`peek.py`, `bar.json`) and stays live 3 s longer than pass 2 will, so every live frame of pass 2 has a bar frame. Pass 2 (`record`) runs it again with the bar kept out of captures, as people see it, filming the sharing screen and the helper's page (`Page.startScreencast`), and moving the real pointer for the sharer's own clicks (`Move-Pointer.ps1`).
 - `compose.py` draws each 100 ms: the sharing screen from pass 2 with the taskbar strip covered by the stage and, while live, the bar filmed in pass 1 at the same time after going live (so its time ticks) and the red frame; the helper's page in a window of its own shape on a calm wallpaper with its pointer; both scaled to 768 x 432 with rounded corners and their labels. Identical frames merge, so Pillow writes fewer frames with longer durations.
 - Check it frame by frame: decode every frame with Pillow, make contact sheets with each frame's time, and look at the key moments full size (the code typed, the dialog, live, the switch, the stop, the reset). The bar and frame end exactly at the Stop click (`stopped` in `events.json`).
 - 26 November 2026: 187 frames composed (108 after merging), 18.7 s, 340 KB, with the 32 px code and the bar's ticking time.
+- 28 November 2026, for v1.0.2 with both monitors (the helper's window on the portrait one, the sharer's centred on the main one, Night Light in place of `Office Wi-Fi`, the two line bar): 202 frames composed (124 after merging), 20 s, 403 KB. `Set-Stage.ps1` now deletes each sandbox's `settings.json` first, since a copy left pointing at the edge pass's local relay showed no code, and `compose.py` skips a filmed frame whose bar is empty: the bar can lose the top for the instant between a click on the topmost stage and its foreground hook raising it again.
 - 28 November 2026, for v1.0.1 on one monitor (`Set-Stage.ps1` shares `Entire screen` there, the helper's window bottom right, clear of the switch): 200 frames (118 after merging), 20.0 s, 337 KB, with the dialog's one line and the bar's mode chip and Pause.

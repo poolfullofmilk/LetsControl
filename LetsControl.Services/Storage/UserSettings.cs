@@ -1,11 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LetsControl.Data.Helpers;
 using LetsControl.Data.ViewModels;
 using NLog;
 
 namespace LetsControl.Services.Storage;
 
-public sealed record UserSettings(string? Server = null, WindowBounds? Window = null)
+public sealed record UserSettings(
+    string? Server = null,
+    WindowBounds? Window = null,
+    bool BarInCorner = false
+)
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
     private static readonly string s_filePath = Path.Combine(
@@ -15,6 +20,7 @@ public sealed record UserSettings(string? Server = null, WindowBounds? Window = 
     private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
 
     // Your Own Relay From Settings, Else The One Built In
+    [JsonIgnore]
     public Uri ServerUri =>
         Uri.TryCreate(Server, UriKind.Absolute, out var server)
             ? server

@@ -21,7 +21,6 @@ public partial class TakeControl : IDisposable
     public required IDialogService DialogService { get; set; }
 
     private string? _code;
-    private MudMenu? _keysMenu;
 
     protected override void OnInitialized()
     {
@@ -48,12 +47,6 @@ public partial class TakeControl : IDisposable
         {
             _code = null;
         }
-    }
-
-    private Task OpenKeysAsync()
-    {
-        // A MudBlazor Button Keeps Its Press From The Activator
-        return _keysMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
     }
 
     private async Task TypeTextAsync()

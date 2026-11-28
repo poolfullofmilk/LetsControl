@@ -29,7 +29,7 @@ if (!(await helper.evaluate("location.pathname")).endsWith("take")) await helper
 await helper.until(`!!document.querySelector("input")`);
 const code = await sharer.until(`document.querySelector(".session-code")?.textContent.trim()`);
 
-// The Wi-Fi Switch And The Screen, In Screen Pixels
+// The Night Light Switch And The Screen, In Screen Pixels
 let target = { x: 570, y: 491 };
 let screen = { width: 1920, height: 1080 };
 try {
@@ -104,7 +104,7 @@ if (mode === "inspect") {
     process.exit(0);
 }
 
-// 4. The Helper Moves To The Switch, Wi-Fi On
+// 4. The Helper Moves To The Switch, Night Light On
 const box = await helper.evaluate(`(() => { const r = document.getElementById("remote-screen").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 const at = (fx, fy) => ({ x: box.x + box.w * fx, y: box.y + box.h * fy });
 const [fromX, fromY, toX, toY] = [0.62, 0.62, target.x / (screen.width - 1), target.y / (screen.height - 1)];
@@ -131,10 +131,10 @@ if (mode === "bar") {
     await wait(3000);
     await sharer.evaluate(`[...document.querySelectorAll("button")].find((each) => each.innerText.includes("Stop Sharing"))?.click()`);
 } else {
-    // 5. The Sharer Stops From The Bar
-    const [left, top, rightEdge] = pointer("-Bar").split(",").map(Number);
-    const scale = await sharer.evaluate("devicePixelRatio");
-    pointer("-X", String(Math.round(rightEdge - (40 + 8 + 54) * scale)), "-Y", String(Math.round(top + (12 + 8 + 16) * scale)), "-Click");
+    // 5. The Sharer Stops From The Bar, Found By Automation
+    const bar = JSON.parse(execFileSync("powershell", ["-NoProfile", "-File", `${here}../Read-Bar.ps1`]).toString());
+    const stop = bar.buttons.find((each) => each.name === "Stop Sharing");
+    pointer("-X", String(stop.x), "-Y", String(stop.y), "-Click");
     mark("stopped");
 }
 await sharer.until(`!!document.querySelector(".session-code")`, 20);

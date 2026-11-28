@@ -12,6 +12,9 @@
             radial-gradient(ellipse 50% 60% at 30% 80%, rgba(124, 92, 230, 0.45), transparent 70%),
             linear-gradient(160deg, #0d1424, #111c35 55%, #0b1120);
     }
+    /* Night Light Warms The Whole Screen, Plainly Visible */
+    body::after { content: ""; position: absolute; inset: 0; background: rgba(255, 140, 40, 0.22); opacity: 0; transition: opacity 600ms; pointer-events: none; }
+    body.night::after { opacity: 1; }
     .card {
         position: absolute; left: 72px; top: 300px; width: 380px;
         padding: 20px 24px; border-radius: 12px; background: #202020; color: rgba(255,255,255,0.9);
@@ -21,7 +24,7 @@
     .row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,0.08); }
     .row .name { flex: 1; font-size: 14px; }
     .row .state { font-size: 12px; color: rgba(255,255,255,0.55); }
-    .on .state { color: #6ccb5f; }
+    .on .state { color: #ffb86b; }
     .switch { width: 40px; height: 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.6); position: relative; transition: background 120ms; }
     .switch::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 6px; top: 3px; left: 4px; background: rgba(255,255,255,0.8); transition: left 120ms; }
     .on .switch { background: #4cc2ff; border-color: #4cc2ff; }
@@ -30,19 +33,20 @@
 </head>
 <body>
     <div class="card">
-        <div class="title">Wi-Fi</div>
-        <div class="row" id="wifi">
-            <div class="name">Office Wi-Fi<div class="state" id="state">Off</div></div>
+        <div class="title">Display</div>
+        <div class="row" id="night">
+            <div class="name">Night Light<div class="state" id="state">Off</div></div>
             <div class="switch" id="switch"></div>
         </div>
     </div>
     <script>
         // Laid Out For A 1080p Screen, Scaled To Any Other
         document.body.style.zoom = innerWidth / 1536;
-        const row = document.getElementById("wifi");
+        const row = document.getElementById("night");
         document.getElementById("switch").addEventListener("click", () => {
-            row.classList.toggle("on");
-            document.getElementById("state").textContent = row.classList.contains("on") ? "Connected" : "Off";
+            const on = row.classList.toggle("on");
+            document.body.classList.toggle("night", on);
+            document.getElementById("state").textContent = on ? "On" : "Off";
         });
     </script>
 </body>

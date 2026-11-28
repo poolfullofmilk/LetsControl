@@ -182,6 +182,12 @@
         text-overflow: ellipsis;
     }
 
+/* Counting Digits Keep One Width Each */
+.tabular,
+.picture-chip {
+    font-variant-numeric: tabular-nums;
+}
+
 /* An Empty Or Error State Sits Centred In Its Panel */
 .empty-state {
     min-height: 320px;

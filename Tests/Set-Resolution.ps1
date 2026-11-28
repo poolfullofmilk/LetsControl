@@ -1,5 +1,5 @@
 # A Monitor's Resolution For This Sign In Only, Or Back
-param([string]$Device = "\\.\DISPLAY1", [int]$Width, [int]$Height, [switch]$Reset)
+param([string]$Device, [int]$Width, [int]$Height, [switch]$Reset)
 $ErrorActionPreference = "Stop"
 Add-Type -TypeDefinition @'
 using System;
@@ -20,7 +20,7 @@ public static class Resolution {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string device, ref Mode mode, IntPtr window, int flags, IntPtr parameter);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string device, IntPtr mode, IntPtr window, int flags, IntPtr parameter);
 
-    // Never Written To The Registry, So A Restart Undoes It Too
+    // Never Written To The Registry, A Restart Undoes It
     public static int Set(string device, int width, int height) {
         var mode = new Mode(); mode.Size = (short)Marshal.SizeOf(typeof(Mode));
         if (!EnumDisplaySettingsW(device, -1, ref mode)) return -100;
@@ -30,4 +30,6 @@ public static class Resolution {
     public static int Reset() { return ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero); }
 }
 '@
+# Only A Named Monitor Changes, Never One By Default
+if (-not $Reset -and -not $Device) { throw "Name The Monitor To Change" }
 if ($Reset) { [Resolution]::Reset() } else { [Resolution]::Set($Device, $Width, $Height) }

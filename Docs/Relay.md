@@ -22,7 +22,7 @@ The relay's endpoints and rules, its settings, where it runs on Azure and how to
 |---|---|---|
 | `Ice__Urls__0`, `Ice__Urls__1` | `stun:stun.cloudflare.com:3478`, `stun:stun.l.google.com:19302` | Public STUN finds each PC's public address; covers most networks |
 | `Ice__TurnSecret` | Unset | No TURN yet |
-| `Update__Latest` | Unset until the next release, then the released version (`1.0.1`) | Every older app is refused and told to update, the owner's rule of 27 November 2026: `it should always force update, even if it isn't urgent, just to be sure` |
+| `Update__Latest` | The newest released version (`1.0.2` since 28 November 2026) | Every older app is refused and told to update, the owner's rule of 27 November 2026: `it should always force update, even if it isn't urgent, just to be sure` |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | `true` | Behind App Service's front end, so rate limits and the connection cap see the client's address, not the proxy's |
 | `appsettings.json` | Logging, `AllowedHosts`, empty `Ice` | No `Urls`: App Service tells the app its port, and a fixed `Urls` there would fight it. Locally pass `--urls http://localhost:5080`, and `--Update:Latest=<version>` to try the update panel |
 

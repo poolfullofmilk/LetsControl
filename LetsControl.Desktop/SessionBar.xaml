@@ -16,130 +16,97 @@
     UseLayoutRounding="True"
     Opacity="0"
 >
-    <Window.Resources>
-        <!-- Live Red, For The Dot, The Frame And Stop -->
-        <SolidColorBrush x:Key="LiveRed" Color="#F64E62" />
-        <!-- The App's Light Blue, For Buttons And The Helper's Dot -->
-        <SolidColorBrush x:Key="AccentLight" Color="#B1D1FE" />
-        <!-- Primary Text, White At 85% -->
-        <SolidColorBrush x:Key="TextPrimary" Color="#D9FFFFFF" />
-        <!-- The App's Small Tonal Buttons, 15 Px Corners -->
-        <Style x:Key="BarButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource AccentLight}" />
-            <Setter Property="Background" Value="#333D8BFD" />
-            <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="15"
-                            Padding="{TemplateBinding Padding}"
-                        >
-                            <ContentPresenter
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                            />
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#4D3D8BFD" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-        <!-- Stopping Is Red, Like Every Removal -->
-        <Style x:Key="StopButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="Background" Value="{StaticResource LiveRed}" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#E0475A" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
     <!-- Room Round The Pill For Its Shadow -->
-    <Border
-        x:Name="Pill"
-        Margin="40,12,40,40"
-        Background="#2A2A2A"
-        CornerRadius="20"
-        Padding="16,8,8,8"
-    >
-        <Border.Effect>
-            <DropShadowEffect
-                BlurRadius="40"
-                ShadowDepth="12"
-                Direction="270"
-                Opacity="0.5"
-                Color="Black"
-            />
-        </Border.Effect>
-        <StackPanel Orientation="Horizontal">
-            <Ellipse
-                Width="10"
-                Height="10"
-                Fill="{StaticResource LiveRed}"
-                VerticalAlignment="Center"
-            />
-            <!-- Their Mode, The Chip The Helper Sees Too -->
-            <Border
-                Margin="10,0,0,0"
-                Height="24"
-                Padding="4,0,8,0"
-                CornerRadius="12"
-                Background="#1FFFFFFF"
-                VerticalAlignment="Center"
+    <Border Margin="40,12,40,40" Padding="12" Style="{StaticResource OverlayPill}">
+        <StackPanel>
+            <!-- As Wide As The Buttons, Free Space Takes The Time -->
+            <DockPanel
+                Margin="0,0,0,10"
+                LastChildFill="False"
+                Width="{Binding ActualWidth, ElementName=Buttons}"
             >
-                <StackPanel Orientation="Horizontal">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                <Ellipse
+                    x:Name="Dot"
+                    DockPanel.Dock="Left"
+                    Width="10"
+                    Height="10"
+                    Fill="{StaticResource LiveRed}"
+                    VerticalAlignment="Center"
+                />
+                <!-- Their Mode, The Chip The Helper Sees Too -->
+                <Border
+                    DockPanel.Dock="Left"
+                    Margin="10,0,0,0"
+                    Style="{StaticResource OverlayChip}"
+                >
+                    <StackPanel Orientation="Horizontal">
+                        <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path x:Name="ModeIcon" Fill="{StaticResource TextPrimary}" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="Mode"
+                            Margin="6,0,0,0"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource TextPrimary}"
+                        />
+                    </StackPanel>
+                </Border>
+                <Button
+                    x:Name="MoveButton"
+                    DockPanel.Dock="Right"
+                    Margin="6,0,0,0"
+                    Style="{StaticResource IconButton}"
+                    Click="OnMove"
+                >
+                    <Viewbox Width="18" Height="18">
                         <Canvas Width="24" Height="24">
-                            <Path x:Name="ModeIcon" Fill="{StaticResource TextPrimary}" />
+                            <Path x:Name="MoveIcon" Fill="{StaticResource TextSecondary}" />
                         </Canvas>
                     </Viewbox>
-                    <TextBlock
-                        x:Name="Mode"
-                        Margin="6,0,0,0"
-                        FontSize="12"
-                        VerticalAlignment="Center"
-                        Foreground="{StaticResource TextPrimary}"
-                    />
-                </StackPanel>
-            </Border>
-            <!-- A Passing Word Only: Paused, Asked, Or The Check -->
-            <TextBlock
-                x:Name="Message"
-                Margin="10,0,0,0"
-                VerticalAlignment="Center"
-                Foreground="{StaticResource TextPrimary}"
-            />
-            <!-- How Long It Has Been Shared -->
-            <TextBlock
-                x:Name="Time"
-                Margin="10,0,16,0"
-                VerticalAlignment="Center"
-                Foreground="#99FFFFFF"
-                Typography.NumeralAlignment="Tabular"
-            />
-            <Button x:Name="PauseButton" Style="{StaticResource BarButton}" Click="OnPause" />
-            <Button
-                x:Name="ActionButton"
-                Margin="8,0,0,0"
-                Style="{StaticResource BarButton}"
-                Click="OnAction"
-            />
-            <Button
-                Margin="8,0,0,0"
-                Style="{StaticResource StopButton}"
-                Content="Stop Sharing"
-                Click="OnStop"
-            />
+                </Button>
+                <!-- How Long, Growing Left Into The Free Space -->
+                <Border DockPanel.Dock="Right" Style="{StaticResource OverlayChip}">
+                    <StackPanel Orientation="Horizontal">
+                        <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path x:Name="TimeIcon" Fill="{StaticResource TextPrimary}" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="Time"
+                            Margin="6,0,0,0"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource TextPrimary}"
+                            Typography.NumeralAlignment="Tabular"
+                        />
+                    </StackPanel>
+                </Border>
+            </DockPanel>
+            <!-- Pause, Control And Stop, A Third Each -->
+            <UniformGrid x:Name="Buttons" Rows="1" HorizontalAlignment="Left">
+                <Button
+                    x:Name="PauseButton"
+                    Margin="0,0,4,0"
+                    Style="{StaticResource BarButton}"
+                    Click="OnPause"
+                />
+                <Button
+                    x:Name="ActionButton"
+                    Margin="4,0"
+                    Style="{StaticResource BarButton}"
+                    Click="OnAction"
+                />
+                <Button
+                    Margin="4,0,0,0"
+                    Style="{StaticResource StopButton}"
+                    Content="Stop Sharing"
+                    Click="OnStop"
+                />
+            </UniformGrid>
         </StackPanel>
     </Border>
 </Window>
