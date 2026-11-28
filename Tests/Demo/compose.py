@@ -26,13 +26,15 @@ GROW = SCREEN[0] / 1920
 # The Stage Covers The Taskbar Strip, Inside The Red Frame
 TASKBAR = SCREEN[1] - round(48 * SCALE) - 5
 strip = live.crop((4, TASKBAR, SCREEN[0] - 4, SCREEN[1] - 4)).resize((SCREEN[0], SCREEN[1] - TASKBAR))
+# DEMO_ZOOM Renders The Same Layout Bigger, 2560 / 768 Is Native
+ZOOM = float(os.environ.get("DEMO_ZOOM", "1"))
 fonts = "C:/Windows/Fonts/"
-label_font = ImageFont.truetype(fonts + "seguisb.ttf", 17)
+label_font = ImageFont.truetype(fonts + "seguisb.ttf", round(17 * ZOOM))
 title_font = ImageFont.truetype(fonts + "segoeui.ttf", round(18 * GROW))
 
-SHOWN = (768, 432)
-WIDTH, TOP, GAP = 1600, 64, 16
-HEIGHT = TOP + SHOWN[1] + 24
+SHOWN = (round(768 * ZOOM), round(432 * ZOOM))
+WIDTH, TOP, GAP = round(1600 * ZOOM), round(64 * ZOOM), round(16 * ZOOM)
+HEIGHT = TOP + SHOWN[1] + round(24 * ZOOM)
 RED = (246, 78, 98)
 BLUE = (177, 209, 254)
 CAPTION = round(40 * GROW)
@@ -126,9 +128,9 @@ def helping_screen(t):
 
 def framed(image):
     # A Screen Scaled Down With Rounded Corners
-    shown = image.resize(SHOWN, Image.LANCZOS)
+    shown = image if image.size == SHOWN else image.resize(SHOWN, Image.LANCZOS)
     mask = Image.new("L", SHOWN, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SHOWN[0] - 1, SHOWN[1] - 1), 10, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SHOWN[0] - 1, SHOWN[1] - 1), round(10 * ZOOM), fill=255)
     return shown, mask
 
 
@@ -138,15 +140,16 @@ while t <= events["finish"]:
     canvas = Image.new("RGB", (WIDTH, HEIGHT), (20, 20, 20))
     draw = ImageDraw.Draw(canvas)
     for index, (image, label, dot) in enumerate(((sharing_screen(t), "Sharing PC", RED), (helping_screen(t), "Helping PC", BLUE))):
-        left_edge = 24 + index * (SHOWN[0] + GAP)
+        left_edge = round(24 * ZOOM) + index * (SHOWN[0] + GAP)
         shown, mask = framed(image)
         canvas.paste(shown, (left_edge, TOP), mask)
-        draw.rounded_rectangle((left_edge - 2, TOP - 2, left_edge + SHOWN[0] + 1, TOP + SHOWN[1] + 1), 12, outline=(70, 70, 70), width=2)
+        line = round(2 * ZOOM)
+        draw.rounded_rectangle((left_edge - line, TOP - line, left_edge + SHOWN[0] + line - 1, TOP + SHOWN[1] + line - 1), round(12 * ZOOM), outline=(70, 70, 70), width=line)
         width = draw.textlength(label, font=label_font)
-        chip = (left_edge, 18, left_edge + 34 + width + 16, 18 + 32)
-        draw.rounded_rectangle(chip, 16, fill=(42, 42, 42))
-        draw.ellipse((left_edge + 14, 29, left_edge + 24, 39), fill=dot)
-        draw.text((left_edge + 34, 22), label, font=label_font, fill=(217, 217, 217))
+        chip = (left_edge, round(18 * ZOOM), left_edge + round(50 * ZOOM) + width, round(50 * ZOOM))
+        draw.rounded_rectangle(chip, round(16 * ZOOM), fill=(42, 42, 42))
+        draw.ellipse((left_edge + round(14 * ZOOM), round(29 * ZOOM), left_edge + round(24 * ZOOM), round(39 * ZOOM)), fill=dot)
+        draw.text((left_edge + round(34 * ZOOM), round(22 * ZOOM)), label, font=label_font, fill=(217, 217, 217))
     frames.append(canvas)
     t += 0.1
 

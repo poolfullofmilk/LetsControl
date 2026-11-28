@@ -1,6 +1,8 @@
 # LetsControl
 
-![Demo](Demo.webp)
+![Demo](Demo/Demo.webp)
+
+[Watch it at full resolution](Demo/Demo-Full.webp)
 
 ## Features
 - Someone you trust sees your screen, and controls it only if you allow it
