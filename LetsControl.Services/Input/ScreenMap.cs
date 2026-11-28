@@ -12,6 +12,9 @@ public static unsafe partial class ScreenMap
         Debug.Assert(SelfTestPasses());
     }
 
+    // How Many Monitors Windows Shows, For Switch Screen
+    public static int Count => Monitors().Count;
+
     public static ScreenBounds Find(string? trackId, int width, int height)
     {
         // Chromium's Track Label Holds The EnumDisplayDevices Index

@@ -12,7 +12,9 @@ public sealed record RemoteInput(
     double DeltaX,
     double DeltaY,
     string? Code,
-    bool Down
+    bool Down,
+    string? Text,
+    bool Hidden
 );
 
 public static partial class InputInjector
@@ -27,6 +29,13 @@ public static partial class InputInjector
     private const uint Extended = 0x1;
     private const uint KeyUp = 0x2;
     private const uint ScanCode = 0x8;
+    private const uint Unicode = 0x4;
+
+    // On Every Input Sent Here, So The Bar Knows Theirs
+    public const uint Marker = 0x4C435254;
+
+    // A Pasted Text Types This Much At Most
+    public const int MostText = 2000;
 
     // A Wheel Notch, And The Most One Message May Turn
     private const int Notch = 120;
@@ -212,6 +221,25 @@ public static partial class InputInjector
         }
     }
 
+    public static void Type(string text)
+    {
+        // Typed As Characters, So Any Keyboard Layout Reads The Same
+        ReleaseAll();
+        foreach (var input in TextInputs(text))
+        {
+            Send(input);
+        }
+    }
+
+    public static (int X, int Y) PixelOf(ScreenBounds screen, double x, double y)
+    {
+        // A Share Of The Picture Becomes One Screen Pixel
+        return (
+            screen.Left + (int)Math.Round(Share(x) * Math.Max(0, screen.Width - 1)),
+            screen.Top + (int)Math.Round(Share(y) * Math.Max(0, screen.Height - 1))
+        );
+    }
+
     public static void ReleaseAll()
     {
         // Nothing Stays Held After The Helper Lets Go
@@ -261,8 +289,7 @@ public static partial class InputInjector
             Math.Max(1, GetSystemMetrics(78)),
             Math.Max(1, GetSystemMetrics(79))
         );
-        var pixelX = screen.Left + (int)Math.Round(Share(x) * Math.Max(0, screen.Width - 1));
-        var pixelY = screen.Top + (int)Math.Round(Share(y) * Math.Max(0, screen.Height - 1));
+        var (pixelX, pixelY) = PixelOf(screen, x, y);
         Send(
             Mouse(
                 AbsoluteOf(pixelX - left, width),
@@ -282,6 +309,27 @@ public static partial class InputInjector
     private static double Share(double value)
     {
         return double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+    }
+
+    private static IEnumerable<Input> TextInputs(string text)
+    {
+        // New Lines Press Enter, Tabs Press Tab, Returns Are Dropped
+        foreach (var character in text.Length > MostText ? text[..MostText] : text)
+        {
+            if (character is '\r')
+            {
+                continue;
+            }
+
+            var (virtualKey, scan, flags) = character switch
+            {
+                '\n' => ((ushort)0, (ushort)0x1C, ScanCode),
+                '\t' => ((ushort)0, (ushort)0x0F, ScanCode),
+                _ => ((ushort)0, (ushort)character, Unicode),
+            };
+            yield return Key(virtualKey, scan, flags);
+            yield return Key(virtualKey, scan, flags | KeyUp);
+        }
     }
 
     private static int WheelOf(double units)
@@ -304,6 +352,7 @@ public static partial class InputInjector
                     Y = y,
                     Data = data,
                     Flags = flags,
+                    ExtraInfo = (nint)Marker,
                 },
             },
         };
@@ -321,6 +370,7 @@ public static partial class InputInjector
                     VirtualKey = virtualKey,
                     Scan = scan,
                     Flags = flags,
+                    ExtraInfo = (nint)Marker,
                 },
             },
         };
@@ -344,7 +394,11 @@ public static partial class InputInjector
             && s_scanCodes.Values.All(scan => scan < 0x80 || scan >> 8 == 0xE0)
             && Share(double.NaN) == 0
             && Share(2) == 1
-            && WheelOf(1e9) == MostWheel;
+            && WheelOf(1e9) == MostWheel
+            && TextInputs("a\r\n\u00E9").Count() == 6
+            && TextInputs(new string('x', MostText + 5)).Count() == MostText * 2
+            && TextInputs("\n").First().Data.Keyboard is { Scan: 0x1C, Flags: ScanCode }
+            && TextInputs("\u00E9").Last().Data.Keyboard is { Scan: 0xE9, Flags: Unicode | KeyUp };
     }
 
     [StructLayout(LayoutKind.Sequential)]

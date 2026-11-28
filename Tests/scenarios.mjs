@@ -11,11 +11,15 @@ const sharer = await connect(sharerAddress);
 const helper = await connect(helperAddress);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ps = (script) =>
-    execFileSync("powershell", [
-        "-NoProfile",
-        "-Command",
-        `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v); [DllImport("user32.dll")] public static extern bool GetCursorPos(out System.Drawing.Point p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);' -ReferencedAssemblies System.Drawing; [W.U]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null; ${script}`,
-    ])
+    execFileSync(
+        "powershell",
+        [
+            "-NoProfile",
+            "-Command",
+            `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v); [DllImport("user32.dll")] public static extern bool GetCursorPos(out System.Drawing.Point p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);' -ReferencedAssemblies System.Drawing; [W.U]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null; ${script}`,
+        ],
+        { windowsHide: true }
+    )
         .toString()
         .trim();
 const cursor = () => ps(`$p = New-Object System.Drawing.Point; [W.U]::GetCursorPos([ref]$p) | Out-Null; "$($p.X),$($p.Y)"`);
@@ -31,7 +35,8 @@ const enter = async (text) => {
     await wait(150);
     await helper.clickText("button", "Connect");
 };
-const asked = () => sharer.until(`[...document.querySelectorAll(".mud-dialog button")].some((each) => each.textContent.includes("Allow Control"))`, 30);
+// The Question Ignores Clicks Half A Second, So Wait
+const asked = () => sharer.until(`[...document.querySelectorAll(".mud-dialog button")].some((each) => each.textContent.includes("Allow Control"))`, 30).then(() => wait(600));
 const live = () => helper.until(`document.getElementById("remote-screen")?.hasAttribute("data-ready")`, 40);
 const pointAt = async (shareX, shareY) => {
     const box = await helper.evaluate(`(() => { const r = document.getElementById("remote-screen").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
@@ -47,12 +52,25 @@ const sharedScreen = () => {
     const [, left, top, width, height] = line.match(/Left = (-?\d+), Top = (-?\d+), Width = (\d+), Height = (\d+)/).map(Number);
     return { line: line.slice(line.indexOf("Shared")), left, top, width, height };
 };
+// Spots Clear Of The Helper's Window, So No Pointer Echoes
+const helperWindow = async () => {
+    const [left, top, width, height] = await helper.evaluate(`[screenX, screenY, outerWidth, outerHeight].map((each) => Math.round(each * devicePixelRatio))`);
+    return { left, top, right: left + width, bottom: top + height };
+};
+const clear = (screen, avoid, shareX, shareY) => {
+    const [x, y] = [screen.left + shareX * (screen.width - 1), screen.top + shareY * (screen.height - 1)];
+    return x < avoid.left - 10 || x > avoid.right + 10 || y < avoid.top - 10 || y > avoid.bottom + 10;
+};
 const near = (spot, screen, shareX, shareY) => {
     const [x, y] = spot.split(",").map(Number);
     const [wantX, wantY] = [screen.left + shareX * (screen.width - 1), screen.top + shareY * (screen.height - 1)];
     return Math.abs(x - wantX) <= 2 && Math.abs(y - wantY) <= 2;
 };
 const home = cursor();
+const goHome = () => {
+    const [homeX, homeY] = home.split(",");
+    ps(`[W.U]::SetCursorPos(${homeX}, ${homeY}) | Out-Null`);
+};
 
 // 1. A Wrong Code Burns The Real One
 const first = await code();
@@ -99,9 +117,16 @@ await helper.shot(`${folder}/s3-viewonly-helper.png`);
 // 4. Control Given From The Sharer's Page Works
 await sharer.evaluate(`document.querySelector(".mud-switch input").click()`);
 await helper.until(`document.querySelector(".header-row .mud-chip")?.innerText.trim() === "In Control"`, 10);
-for (const [shareX, shareY] of [[0.02, 0.98], [0.25, 0.25], [0.75, 0.5], [0.5, 0.9]]) {
-    await pointAt(shareX, shareY);
-    const spot = cursor();
+const avoid = await helperWindow();
+const spots = [[0.02, 0.98], [0.25, 0.25], [0.75, 0.5], [0.5, 0.9], [0.3, 0.75], [0.9, 0.1], [0.1, 0.5]].filter(([shareX, shareY]) => clear(screen, avoid, shareX, shareY)).slice(0, 4);
+for (const [shareX, shareY] of spots) {
+    // Your Own Mouse Holds Theirs A Second, Then Try Again
+    let spot = "0,0";
+    for (let attempt = 0; attempt < 4 && !near(spot, screen, shareX, shareY); attempt++) {
+        if (attempt > 0) await wait(1200);
+        await pointAt(shareX, shareY);
+        spot = cursor();
+    }
     check(`pointer at ${shareX},${shareY}`, near(spot, screen, shareX, shareY), spot);
 }
 await helper.evaluate(`document.querySelector(".remote").focus()`);
@@ -140,8 +165,7 @@ await sharer.until(`!!document.querySelector(".session-code")`, 15);
 await sharer.shot(`${folder}/s7-after-sharer.png`);
 await helper.shot(`${folder}/s7-after-helper.png`);
 
-const [homeX, homeY] = home.split(",");
-ps(`[W.U]::SetCursorPos(${homeX}, ${homeY}) | Out-Null`);
+goHome();
 console.log(results.join("\n"));
 sharer.close();
 helper.close();

@@ -1,16 +1,25 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text.Json;
+using LetsControl.Data.Helpers;
 
 namespace LetsControl.Services.Session;
 
 public sealed class NoRoomException() : Exception("No Room");
 
-public sealed class RelayClosedException(string? reason) : Exception($"Relay Closed {reason}");
+public sealed class RelayClosedException(string? reason) : Exception($"Relay Closed {reason}")
+{
+    // The Other App's Link Closed, So The Relay Ended Ours
+    public bool PartnerLeft => reason == "Ended";
+}
 
 public sealed class InsecureServerException() : Exception("Insecure Server");
 
 public sealed class TooManyTriesException() : Exception("Too Many Tries");
+
+public sealed class OutdatedException() : Exception("Outdated");
 
 public sealed class Peer : IAsyncDisposable
 {
@@ -28,6 +37,9 @@ public sealed class Peer : IAsyncDisposable
     {
         _socket = socket;
     }
+
+    // Set Once The Relay Refused This Version, Until LetsControl Closes
+    public static bool Outdated { get; private set; }
 
     public string Room { get; private set; } = "";
 
@@ -59,6 +71,29 @@ public sealed class Peer : IAsyncDisposable
         return peer;
     }
 
+    public async Task<Peer> ResumeAsync(Uri server, bool isSharer, CancellationToken cancellation)
+    {
+        // Back On The Relay By An Id Both Sides Know
+        var channel = _channel ?? throw new InvalidOperationException("Not Verified");
+        var peer = await ConnectAsync(server, "resume/" + channel.ResumeId, cancellation);
+        try
+        {
+            await peer.WaitForHelperAsync(cancellation);
+
+            // Fresh Keys From Both Sides' Random Halves, Counters At Zero
+            var mine = RandomNumberGenerator.GetBytes(32);
+            await peer.SendBytesAsync(mine, cancellation);
+            var theirs = await peer.ReceiveBytesAsync(cancellation);
+            peer._channel = channel.Resumed(isSharer ? [.. mine, .. theirs] : [.. theirs, .. mine]);
+            return peer;
+        }
+        catch
+        {
+            await peer.DisposeAsync();
+            throw;
+        }
+    }
+
     public async Task WaitForHelperAsync(CancellationToken cancellation)
     {
         // The Relay Says When Someone Joined The Room
@@ -73,16 +108,28 @@ public sealed class Peer : IAsyncDisposable
         // Off The Window's Thread, The Maths Takes A Moment
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(s_handshakeLimit);
-        _channel = await Task.Run(
-            () =>
-                SecureChannel.AgreeAsync(
-                    code,
-                    isSharer,
-                    message => SendBytesAsync(message, limit.Token),
-                    () => ReceiveBytesAsync(limit.Token)
-                ),
-            limit.Token
-        );
+        try
+        {
+            _channel = await Task.Run(
+                () =>
+                    SecureChannel.AgreeAsync(
+                        code,
+                        isSharer,
+                        message => SendBytesAsync(message, limit.Token),
+                        () => ReceiveBytesAsync(limit.Token)
+                    ),
+                limit.Token
+            );
+        }
+        catch (Exception exception)
+            when (exception is OperationCanceledException or WebSocketException
+                && !cancellation.IsCancellationRequested
+                && limit.IsCancellationRequested
+            )
+        {
+            // The Other Side Joined But Never Finished Proving The Code
+            throw new TimeoutException("Handshake Timed Out", exception);
+        }
     }
 
     public async Task SendAsync(object message, CancellationToken cancellation = default)
@@ -108,6 +155,23 @@ public sealed class Peer : IAsyncDisposable
             channel.Open(await ReceiveBytesAsync(cancellation))
         );
         return document.RootElement.Clone();
+    }
+
+    public static bool IsNetworkFailure(Exception exception)
+    {
+        // The Relay Or The Internet, Never A Fault In LetsControl
+        return exception
+            is WebSocketException
+                or HttpRequestException
+                or IOException
+                or InvalidDataException
+                or JsonException
+                or KeyNotFoundException
+                or RelayClosedException
+                or InsecureServerException
+                or TooManyTriesException
+                or TimeoutException
+                or OperationCanceledException;
     }
 
     public async ValueTask DisposeAsync()
@@ -157,6 +221,9 @@ public sealed class Peer : IAsyncDisposable
         var socket = new ClientWebSocket();
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+
+        // The Relay Turns Away Every Version But The Newest
+        socket.Options.SetRequestHeader("LetsControl-Version", AppInfo.Version.ToString(3));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(s_connectLimit);
         try
@@ -177,6 +244,12 @@ public sealed class Peer : IAsyncDisposable
             // The Relay Allows Few Joins A Minute From One Address
             socket.Dispose();
             throw new TooManyTriesException();
+        }
+        catch (WebSocketException) when (socket.HttpStatusCode == HttpStatusCode.UpgradeRequired)
+        {
+            socket.Dispose();
+            Outdated = true;
+            throw new OutdatedException();
         }
         catch
         {

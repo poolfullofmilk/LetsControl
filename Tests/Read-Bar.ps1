@@ -10,6 +10,7 @@ foreach ($process in Get-Process LetsControl.Desktop -ErrorAction SilentlyContin
         # The Bar Is The Small Window, Never A Minimised One
         $box = $window.Current.BoundingRectangle
         if ($box.IsEmpty -or $box.X -lt -30000 -or $box.Height -gt 300 -or $box.Width -gt 1600 -or $box.Width -lt 50) { continue }
+        if ($window.Current.Name -ne "LetsControl") { continue }
         foreach ($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
             $kind = $element.Current.ControlType.ProgrammaticName
             $rect = $element.Current.BoundingRectangle

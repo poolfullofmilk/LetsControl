@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shell;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Components;
@@ -9,6 +11,7 @@ using LetsControl.Services.Session;
 using LetsControl.Services.Storage;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 using NLog;
 using Drawing = System.Drawing;
 
@@ -17,6 +20,9 @@ namespace LetsControl.Desktop;
 public partial class MainWindow : Window
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+
+    // Tests On A PC In Use Never Take Its Focus
+    private static readonly bool s_quiet = AppInfo.TestSwitch("LETSCONTROL_QUIET") is not null;
 
     private readonly IServiceProvider _services;
     private readonly Sharing _sharing;
@@ -34,17 +40,23 @@ public partial class MainWindow : Window
         _services = services;
         _sharing = sharing;
         _controlling = controlling;
+        ShowActivated = !s_quiet;
+        TaskbarItemInfo = new TaskbarItemInfo();
         _sharing.Changed += () => Dispatcher.InvokeAsync(ShowSharing);
+        _sharing.Pointing += (x, y, clicking) => _bar?.HelperAt(x, y, clicking);
+        _sharing.PointerShown += (x, y) => _bar?.ShowPointer(x, y);
+        _sharing.PointerHidden += () => _bar?.HidePointer();
+        SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         SourceInitialized += (_, _) =>
         {
             WindowCaptionTheme.Apply(this);
-#if DEBUG
+
             // The Demo's Helper Copy Stays Out Of The Shared Screen
-            if (Environment.GetEnvironmentVariable("LETSCONTROL_HIDE_WINDOW") is not null)
+            if (AppInfo.TestSwitch("LETSCONTROL_HIDE_WINDOW") is not null)
             {
                 SessionBar.KeepOutOfCaptures(this);
             }
-#endif
 
             // Opens Where And How It Was Left
             if (UserSettings.Load().Window is { } bounds)
@@ -52,6 +64,13 @@ public partial class MainWindow : Window
                 WindowPlacement.Apply(this, bounds);
             }
         };
+
+        // Outside Full Screen, Alt F4 Would Close This Window
+        PreviewKeyDown += (_, key) =>
+            key.Handled |=
+                _controlling.State == ControlState.Live
+                && key.Key == Key.System
+                && key.SystemKey == Key.F4;
         Content = CreatePage();
     }
 
@@ -63,7 +82,10 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
         }
 
-        Activate();
+        if (!s_quiet)
+        {
+            Activate();
+        }
     }
 
     private BlazorWebView CreatePage()
@@ -100,22 +122,18 @@ public partial class MainWindow : Window
     private static string BrowserArguments()
     {
         // One Monitor Shares Without A Picker, Several Show Chromium's Own
-        var screen = "Entire screen";
-#if DEBUG
-        // Tests On Several Monitors Name The One To Share
-        if (Environment.GetEnvironmentVariable("LETSCONTROL_SCREEN") is { Length: > 0 } named)
-        {
-            screen = named;
-        }
-#endif
+        var screen = AppInfo.TestSwitch("LETSCONTROL_SCREEN") ?? "Entire screen";
         var arguments = $"--auto-select-desktop-capture-source=\"{screen}\"";
-#if DEBUG
+
+        // Addresses Travel Sealed After The Yes, Real Ones Help Offices
+        arguments += " --disable-features=WebRtcHideLocalIpsWithMdns";
+
         // Sandboxed Tests Drive The Page Over The DevTools Protocol
-        if (Environment.GetEnvironmentVariable("LETSCONTROL_DEBUG_PORT") is { Length: > 0 } port)
+        if (AppInfo.TestSwitch("LETSCONTROL_DEBUG_PORT") is { } port)
         {
             arguments += $" --remote-debugging-port={port}";
         }
-#endif
+
         return arguments;
     }
 
@@ -190,6 +208,13 @@ public partial class MainWindow : Window
         }
 
         _shownState = state;
+
+        // Red On The Taskbar Too, Seen From Every Monitor
+        TaskbarItemInfo.ProgressState =
+            state == ShareState.Live
+                ? TaskbarItemProgressState.Error
+                : TaskbarItemProgressState.None;
+        TaskbarItemInfo.ProgressValue = 1;
         if (state != ShareState.Live)
         {
             // The Session Over, The Bar Goes And The Window Returns
@@ -206,18 +231,34 @@ public partial class MainWindow : Window
         // A Frame And Bar On The Shared Screen, Never Captured
         if (_bar is null)
         {
-            _bar = new SessionBar(
-                _sharing.Screen,
-                _sharing.StopAsync,
-                _sharing.SetControlAsync,
-                _sharing.KeepSharing,
-                _sharing.LiveSince ?? DateTimeOffset.Now
-            );
+            _bar = new SessionBar(_sharing);
             SessionBar.HideBrowserNotice(_browserProcessId);
             WindowState = WindowState.Minimized;
         }
 
-        _bar.Update(_sharing.ControlAllowed, _sharing.AskingToKeep);
+        _bar.Update();
+    }
+
+    private void OnDisplaysChanged(object? sender, EventArgs eventArgs)
+    {
+        // A New Size, Scale Or Layout, Once Capture Caught Up
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(500);
+            await _sharing.RemapAsync();
+        });
+    }
+
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs eventArgs)
+    {
+        if (
+            eventArgs.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock
+        )
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+                _sharing.SetLockedAsync(eventArgs.Reason == SessionSwitchReason.SessionLock)
+            );
+        }
     }
 
     private void ShowFullScreen(bool isFullScreen)
@@ -255,6 +296,8 @@ public partial class MainWindow : Window
             (UserSettings.Load() with { Window = bounds }).Save();
         }
 
+        SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
         base.OnClosing(eventArgs);
     }
 

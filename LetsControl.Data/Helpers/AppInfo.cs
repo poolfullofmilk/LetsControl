@@ -29,13 +29,25 @@ public static class AppInfo
     public const string FolderName = "LetsControl";
 #endif
 
+    // Where An Outdated Copy Sends People For The Newest
+    public const string ReleasesPage =
+        "https://github.com/poolfullofmilk/LetsControl/releases/latest";
+
     // Tests Keep Every Write Under This Folder
-    public static readonly string? SandboxRoot = Environment.GetEnvironmentVariable(
-        "LETSCONTROL_ROOT"
-    )
-        is { Length: > 0 } root
+    public static readonly string? SandboxRoot = TestSwitch("LETSCONTROL_ROOT") is { } root
         ? Path.GetFullPath(root)
         : null;
+
+    public static string? TestSwitch(string name)
+    {
+        // Debug Builds Read Test Switches, Release Builds Never Do
+#if DEBUG
+        return Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+#else
+        _ = name;
+        return null;
+#endif
+    }
 
     // Settings
     public static readonly string DataDirectory = Path.Combine(

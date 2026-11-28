@@ -7,9 +7,14 @@
               Class="panel-column">
         @switch (Sharing.State)
         {
+            case ShareState.Outdated:
+                @* Update Panel *@
+                <UpdatePanel />
+                break;
             case ShareState.Offline:
                 @* Offline Panel *@
-                <Panel Title="Your Code">
+                <Panel Title="Your Code"
+                       Class="fade-in">
                     <MudStack Row
                               AlignItems="AlignItems.Center"
                               Spacing="4"
@@ -32,17 +37,33 @@
                 break;
             case ShareState.Live:
                 @* Session Panel *@
-                <Panel Title="Sharing Your Screen">
+                <Panel Title="Sharing Your Screen"
+                       Class="fade-in">
                     <SettingRow Title="Allow Control"
                                 Switch="Sharing.ControlAllowed"
                                 SwitchChanged="Sharing.SetControlAsync" />
                     <MudDivider />
+                    <SettingRow Title="Pause Sharing"
+                                Switch="Sharing.Paused"
+                                SwitchChanged="Sharing.SetPausedAsync" />
+                    <MudDivider />
                     <SettingRow Title="Sharing For">
-                        <Elapsed Since="@Sharing.LiveSince.GetValueOrDefault(DateTimeOffset.Now)" />
+                        <Elapsed Since="Sharing.LiveSince" />
                     </SettingRow>
                     <MudStack Row
                               Justify="Justify.FlexEnd"
+                              Spacing="2"
                               Class="pt-3 pb-4">
+                        @if (_screens > 1)
+                        {
+                            @* Switch Screen Button *@
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Info"
+                                       StartIcon="@Icons.Material.Rounded.Monitor"
+                                       OnClick="Sharing.SwitchScreenAsync">
+                                Switch Screen
+                            </MudButton>
+                        }
                         @* Stop Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Error"
@@ -61,7 +82,7 @@
                         <MudStack Row
                                   AlignItems="AlignItems.Center"
                                   Spacing="2"
-                                  Class="code-row">
+                                  Class="code-row fade-in">
                             <MudText Class="session-code">@SessionCode.Format(code)</MudText>
                             @* Copy Button *@
                             <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
@@ -75,14 +96,10 @@
                     }
                     <MudText Typo="Typo.body2"
                              Class="mud-text-secondary pb-4">
-                        Read it to the person who helps you, it works once
+                        Read it to the person who helps you
                     </MudText>
                 </Panel>
                 break;
-        }
-        @if (Sharing.State != ShareState.Live)
-        {
-            <Notice Text="Banks, shops and the police never call to ask for your code" />
         }
     </MudStack>
 </Header>

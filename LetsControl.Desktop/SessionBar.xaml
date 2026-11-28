@@ -14,13 +14,18 @@
     FontFamily="Segoe UI Variable Text, Segoe UI"
     FontSize="14"
     UseLayoutRounding="True"
+    Opacity="0"
 >
     <Window.Resources>
         <!-- Live Red, For The Dot, The Frame And Stop -->
         <SolidColorBrush x:Key="LiveRed" Color="#F64E62" />
+        <!-- The App's Light Blue, For Buttons And The Helper's Dot -->
+        <SolidColorBrush x:Key="AccentLight" Color="#B1D1FE" />
+        <!-- Primary Text, White At 85% -->
+        <SolidColorBrush x:Key="TextPrimary" Color="#D9FFFFFF" />
         <!-- The App's Small Tonal Buttons, 15 Px Corners -->
         <Style x:Key="BarButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#B1D1FE" />
+            <Setter Property="Foreground" Value="{StaticResource AccentLight}" />
             <Setter Property="Background" Value="#333D8BFD" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Padding" Value="12,6" />
@@ -59,8 +64,14 @@
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <!-- Room For The Shadow, Clicks There Pass Through -->
-    <Border Margin="40,12,40,40" Background="#2A2A2A" CornerRadius="20" Padding="16,8,8,8">
+    <!-- Room Round The Pill For Its Shadow -->
+    <Border
+        x:Name="Pill"
+        Margin="40,12,40,40"
+        Background="#2A2A2A"
+        CornerRadius="20"
+        Padding="16,8,8,8"
+    >
         <Border.Effect>
             <DropShadowEffect
                 BlurRadius="40"
@@ -77,21 +88,52 @@
                 Fill="{StaticResource LiveRed}"
                 VerticalAlignment="Center"
             />
+            <!-- Their Mode, The Chip The Helper Sees Too -->
+            <Border
+                Margin="10,0,0,0"
+                Height="24"
+                Padding="4,0,8,0"
+                CornerRadius="12"
+                Background="#1FFFFFFF"
+                VerticalAlignment="Center"
+            >
+                <StackPanel Orientation="Horizontal">
+                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="ModeIcon" Fill="{StaticResource TextPrimary}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock
+                        x:Name="Mode"
+                        Margin="6,0,0,0"
+                        FontSize="12"
+                        VerticalAlignment="Center"
+                        Foreground="{StaticResource TextPrimary}"
+                    />
+                </StackPanel>
+            </Border>
+            <!-- A Passing Word Only: Paused, Asked, Or The Check -->
             <TextBlock
                 x:Name="Message"
-                Margin="10,0,8,0"
+                Margin="10,0,0,0"
                 VerticalAlignment="Center"
-                Foreground="#D9FFFFFF"
+                Foreground="{StaticResource TextPrimary}"
             />
             <!-- How Long It Has Been Shared -->
             <TextBlock
                 x:Name="Time"
-                Margin="0,0,16,0"
+                Margin="10,0,16,0"
                 VerticalAlignment="Center"
                 Foreground="#99FFFFFF"
                 Typography.NumeralAlignment="Tabular"
             />
-            <Button x:Name="ActionButton" Style="{StaticResource BarButton}" Click="OnAction" />
+            <Button x:Name="PauseButton" Style="{StaticResource BarButton}" Click="OnPause" />
+            <Button
+                x:Name="ActionButton"
+                Margin="8,0,0,0"
+                Style="{StaticResource BarButton}"
+                Click="OnAction"
+            />
             <Button
                 Margin="8,0,0,0"
                 Style="{StaticResource StopButton}"

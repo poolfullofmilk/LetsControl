@@ -12,6 +12,10 @@ public partial class Notice
     [Parameter]
     public Severity Severity { get; set; } = Severity.Warning;
 
+    // Spacing Or Timing From Whatever Sits Around It
+    [Parameter]
+    public string? Class { get; set; }
+
     // MudBlazor Defaults To Outlined Icons, LetsControl Uses Rounded
     private string Icon =>
         Severity switch
@@ -21,4 +25,8 @@ public partial class Notice
             Severity.Info or Severity.Normal => AppTheme.InfoIcon,
             _ => Icons.Material.Rounded.Warning,
         };
+
+    // Warnings Read In Their Own Colour
+    private string ClassName =>
+        $"{(Severity == Severity.Warning ? "mud-warning-text" : "")} {Class}";
 }

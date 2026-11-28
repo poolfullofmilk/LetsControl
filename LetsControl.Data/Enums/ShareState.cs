@@ -9,4 +9,5 @@ public enum ShareState
     Asking,
     Starting,
     Live,
+    Outdated,
 }

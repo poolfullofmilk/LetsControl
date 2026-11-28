@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LetsControl.Data.Enums;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -6,6 +7,11 @@ namespace LetsControl.Desktop.Components.Shared.Dialogs;
 
 public partial class AllowDialog
 {
+    // A Click Already Under Way Never Answers, Like Chromium's Prompts
+    private static readonly TimeSpan s_armedAfter = TimeSpan.FromMilliseconds(500);
+
+    private readonly long _shown = Stopwatch.GetTimestamp();
+
     [CascadingParameter]
     public required IMudDialogInstance MudDialog { get; set; }
 
@@ -27,6 +33,9 @@ public partial class AllowDialog
 
     private void Answer(ShareAnswer answer)
     {
-        MudDialog.Close(DialogResult.Ok(answer));
+        if (answer == ShareAnswer.Deny || Stopwatch.GetElapsedTime(_shown) >= s_armedAfter)
+        {
+            MudDialog.Close(DialogResult.Ok(answer));
+        }
     }
 }

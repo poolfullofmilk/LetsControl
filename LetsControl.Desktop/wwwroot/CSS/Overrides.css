@@ -158,10 +158,21 @@
         color: var(--mud-palette-info);
     }
 
-/* Notices Fade In As They Arrive */
+/* What Arrives Fades In, Notices As Wide As Their Words */
+.appear,
 .mud-alert {
     animation: appear var(--fade);
 }
+
+.mud-alert {
+    width: fit-content;
+    max-width: 100%;
+}
+
+    /* A Quick Step Shows No Notice, Like Quick Loads */
+    .mud-alert.delayed {
+        animation: appear var(--fade) 300ms backwards;
+    }
 
 @keyframes appear {
     from {
@@ -170,7 +181,8 @@
     }
 }
 
-/* Pages Only Fade, Moving Could Add Scrollbars */
+/* Pages And Swapped Panels Only Fade, Moving Could Add Scrollbars */
+.fade-in,
 .page > * {
     animation: fade-in var(--fade);
 }
@@ -189,10 +201,18 @@
 /* When Windows Shows No Animations, Neither Does LetsControl */
 @media (prefers-reduced-motion: reduce) {
     .mud-chip.recording .mud-chip-icon,
+    .appear,
     .mud-alert,
+    .mud-alert.delayed,
+    .fade-in,
     .page > *,
-    .remote video[data-ready] {
+    .remote video[data-ready],
+    .remote[data-notice]::after {
         animation: none;
+    }
+
+    .remote video {
+        transition: none;
     }
 
     /* Still Hidden 300 Ms, Then Shown Without A Fade */

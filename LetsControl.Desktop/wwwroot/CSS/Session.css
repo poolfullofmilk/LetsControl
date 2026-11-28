@@ -43,6 +43,7 @@
         border-radius: var(--radius-inner);
         background-color: var(--mud-palette-black);
         box-shadow: var(--mud-elevation-4);
+        transition: filter var(--fade);
     }
 
         /* Hidden Until Its First Frame, Then It Fades In */
@@ -54,6 +55,24 @@
             animation: fade-in var(--fade);
         }
 
+    /* Paused, Their Last Picture Stays Behind The Chip, Blurred */
+    .remote[data-paused] video {
+        filter: blur(20px);
+        clip-path: inset(0 round var(--radius-inner));
+    }
+
+    /* Their Pixels One To One, Every Edge In Scrolling Reach */
+    .remote[data-actual] {
+        display: grid;
+        place-content: safe center;
+        overflow: auto;
+    }
+
+        .remote[data-actual] video {
+            max-width: none;
+            max-height: none;
+        }
+
     /* Full Screen Is Their Screen Alone, Edge To Edge */
     .remote:fullscreen {
         background-color: var(--mud-palette-black);
@@ -62,11 +81,11 @@
         .remote:fullscreen video {
             border-radius: 0;
             box-shadow: none;
+            clip-path: none;
         }
 
-    /* A Dropped Link Says So Over The Frozen Picture */
-    .remote[data-lost]::after {
-        content: "Waiting for Their Screen";
+    /* Why Their Picture Stopped, In A Glass Chip Over It */
+    .remote[data-notice]::after {
         position: absolute;
         padding: 6px 12px;
         border-radius: var(--radius-pill);
@@ -75,4 +94,25 @@
         color: var(--mud-palette-text-primary);
         font-size: var(--mud-typography-caption-size);
         box-shadow: var(--mud-elevation-1);
+        animation: appear var(--fade);
+    }
+
+    .remote[data-notice="lost"]::after {
+        content: "Waiting for Their Screen";
+    }
+
+    .remote[data-notice="paused"]::after {
+        content: "Paused";
+    }
+
+    .remote[data-notice="locked"]::after {
+        content: "Waiting for Them to Unlock";
+    }
+
+    .remote[data-notice="prompt"]::after {
+        content: "Waiting for a Windows Prompt";
+    }
+
+    .remote[data-notice="asking"]::after {
+        content: "Waiting for Them to Keep Sharing";
     }

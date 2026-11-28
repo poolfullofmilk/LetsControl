@@ -7,18 +7,21 @@ The build and publish notes, the demo and how it is made, the README and how a r
 - One self contained exe, `LetsControl_v<Version>.exe`, 85.9 MB for v1.0: `IncludeAllContentForSelfExtract` and the `BundleWebRoot` target pack `wwwroot` inside it, unpacked once on first start; ReadyToRun; `NETSDK1244` turned into a message, like LetsClip. `RemoveLooseWebRoot` deletes the loose `wwwroot` only from a single file publish, so a Debug publish (the two network test's build) keeps it.
 - `dotnet publish LetsControl.Desktop -c Release -o <folder>` leaves only the exe there. Without `-o`, publishing while a Debug `bin` exists beside a custom `BaseOutputPath` can pull that `bin` in as content; with `-o` and no `BaseOutputPath` it never did.
 - The lone exe test: copy the exe alone into an empty folder and start it there (`Docs/Verify.md`).
-- `.github/workflows/build.yml` builds Release with warnings as errors, runs `dotnet format analyzers` and `style` at info on every project and `csharpier check .` (CSharpier 1.3.0) on every push and pull request, like LetsClip's. RazorStyle and the comment and Title Case scans stay local.
-- Versions: `<Version>1.0</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0` in About and the log. The next release is `1.0.1`, LetsClip's patch steps.
+- `.github/workflows/build.yml` builds Release with warnings as errors, runs the relay test (`node Tests/relay.mjs Release` on Node 24), `dotnet format analyzers` and `style` at info on every project and `csharpier check .` (CSharpier 1.3.0) on every push and pull request, like LetsClip's. RazorStyle and the comment and Title Case scans stay local.
+- Versions: `<Version>1.0.1</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.1` in About and the log. The next release is `1.0.2`, LetsClip's patch steps.
 
 ## Releasing
 
 - Only when the owner says publish (`CLAUDE.md`, step 8): `git pull`, publish, the lone exe test, a fresh demo if the screens it shows changed, the README, the version, one commit, push to `master`, then `gh release create v<version> <exe> --title "LetsControl v<version>"` with an empty body and the exe as its only asset; five minutes later delete the previous release with its tag and every workflow run but the release commit's.
+- The relay goes with it: deploy it when its code changed since the last deploy (`Docs/Relay.md`), then, once the release is up, raise `Update__Latest` to the released version, so every older copy is told to update (the owner's rule of 27 November 2026, every release, however small). v1.0.1 is the first release that needs both: its relay adds `/resume`, the version gate and the abuse limits.
+- A round done on the work laptop is never released from there, like LetsClip's: its git identity is the owner's work account and its Azure CLI the employer's. It is committed to a `temp` branch with a `HANDOFF.md` at the root and pushed there; on the gaming PC a session brings it onto `master` as one squashed commit, runs what the handoff lists (the tests the laptop could not run), deletes `HANDOFF.md` and `temp`, and releases only on the owner's word.
 - `poolfullofmilk/LetsControl` is private and MIT, described as `Lets someone you trust see and control your screen, only after you say yes`: the owner's word for the first publish on 26 November 2026 was `Private repo MIT, with a publish`. Only people with access can download a release; a later signed updater reading `releases/latest` without a token needs the repository public first.
 - Later rounds, not built: signed self updates like LetsClip's `Updater` (ECDSA signature in the release body), an install to `%LocalAppData%\Programs\LetsControl` with a Start menu entry, code signing.
 
 ## The README
 
 - LetsClip's rules: short, the demo right under the title, then Features, Quick start, Important and Technical details, a handful of plain bullets each, sentence case, no stills.
+- Few words about scams there too (the owner's ask of 27 November 2026): Important keeps one plain line about saying yes only to someone you asked for help, not a warning about banks and police.
 
 ## The Demo
 
@@ -39,3 +42,4 @@ python Tests\Demo\compose.py "$env:TEMP\LetsControl Tests\pass2" "$env:TEMP\Lets
 - `compose.py` draws each 100 ms: the sharing screen from pass 2 with the taskbar strip covered by the stage and, while live, the bar filmed in pass 1 at the same time after going live (so its time ticks) and the red frame; the helper's page in a window of its own shape on a calm wallpaper with its pointer; both scaled to 768 x 432 with rounded corners and their labels. Identical frames merge, so Pillow writes fewer frames with longer durations.
 - Check it frame by frame: decode every frame with Pillow, make contact sheets with each frame's time, and look at the key moments full size (the code typed, the dialog, live, the switch, the stop, the reset). The bar and frame end exactly at the Stop click (`stopped` in `events.json`).
 - 26 November 2026: 187 frames composed (108 after merging), 18.7 s, 340 KB, with the 32 px code and the bar's ticking time.
+- 28 November 2026, for v1.0.1 on one monitor (`Set-Stage.ps1` shares `Entire screen` there, the helper's window bottom right, clear of the switch): 200 frames (118 after merging), 20.0 s, 337 KB, with the dialog's one line and the bar's mode chip and Pause.

@@ -46,7 +46,7 @@ $placed = @{}
 foreach ($pair in @(@("a", 9301, @(0, 0, $width, $height)), @("b", 9302, $helperPlace))) {
     $env:LETSCONTROL_ROOT = "$work\sandbox-$($pair[0])"
     $env:LETSCONTROL_DEBUG_PORT = "$($pair[1])"
-    $env:LETSCONTROL_SCREEN = "Screen 1"
+    $env:LETSCONTROL_SCREEN = if ($other) { "Screen 1" } else { "Entire screen" }
     $env:LETSCONTROL_SHOW_BAR = if ($ShowBar -and $pair[0] -eq "a") { "1" } else { $null }
     $env:LETSCONTROL_HIDE_WINDOW = if ($pair[0] -eq "b") { "1" } else { $null }
     $process = Start-Process -FilePath $exe -PassThru

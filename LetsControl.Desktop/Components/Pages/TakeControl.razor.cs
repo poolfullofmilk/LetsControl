@@ -1,9 +1,11 @@
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
+using LetsControl.Desktop.Components.Shared.Dialogs;
 using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
+using MudBlazor;
 
 namespace LetsControl.Desktop.Components.Pages;
 
@@ -15,7 +17,11 @@ public partial class TakeControl : IDisposable
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
 
+    [Inject]
+    public required IDialogService DialogService { get; set; }
+
     private string? _code;
+    private MudMenu? _keysMenu;
 
     protected override void OnInitialized()
     {
@@ -41,6 +47,20 @@ public partial class TakeControl : IDisposable
         if (await Controlling.ConnectAsync(JavaScript, _code ?? ""))
         {
             _code = null;
+        }
+    }
+
+    private Task OpenKeysAsync()
+    {
+        // A MudBlazor Button Keeps Its Press From The Activator
+        return _keysMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
+    }
+
+    private async Task TypeTextAsync()
+    {
+        if (await TypeTextDialog.AskAsync(DialogService) is { Length: > 0 } text)
+        {
+            await Controlling.TypeAsync(text);
         }
     }
 

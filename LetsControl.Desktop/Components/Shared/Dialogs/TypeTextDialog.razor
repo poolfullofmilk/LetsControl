@@ -1,0 +1,37 @@
+@using LetsControl.Services.Input
+
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="Type Text"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        @* Text Field *@
+        <MudTextField T="string"
+                      @bind-Value="_text"
+                      Label="Text"
+                      Variant="Variant.Outlined"
+                      Lines="4"
+                      AutoFocus
+                      Immediate
+                      MaxLength="InputInjector.MostText"
+                      Class="my-0" />
+    </DialogContent>
+    <DialogActions>
+        @* Cancel Button *@
+        <MudButton Variant="Variant.Text"
+                   OnClick="() => MudDialog.Cancel()">
+            Cancel
+        </MudButton>
+        @* Type Button *@
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Info"
+                   StartIcon="@Icons.Material.Rounded.Keyboard"
+                   Disabled="@string.IsNullOrEmpty(_text)"
+                   OnClick="() => MudDialog.Close(DialogResult.Ok(_text))">
+            Type
+        </MudButton>
+    </DialogActions>
+
+</MudDialog>

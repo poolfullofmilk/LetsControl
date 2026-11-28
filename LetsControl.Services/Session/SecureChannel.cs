@@ -17,14 +17,30 @@ public sealed class SecureChannel : IDisposable
 
     private readonly AesGcm _sender;
     private readonly AesGcm _receiver;
+    private readonly byte[] _resumeSecret;
+    private readonly bool _isSharer;
     private ulong _sent;
     private ulong _received;
 
-    private SecureChannel(ReadOnlySpan<byte> sendKey, ReadOnlySpan<byte> receiveKey)
+    private SecureChannel(ReadOnlySpan<byte> keys, byte[] resumeSecret, bool isSharer)
     {
-        _sender = new AesGcm(sendKey, TagSize);
-        _receiver = new AesGcm(receiveKey, TagSize);
+        // First 32 Bytes Seal Sharer To Helper, Next 32 Back
+        _sender = new AesGcm(isSharer ? keys[..32] : keys[32..64], TagSize);
+        _receiver = new AesGcm(isSharer ? keys[32..64] : keys[..32], TagSize);
+        (_resumeSecret, _isSharer) = (resumeSecret, isSharer);
+        ResumeId = Convert.ToHexStringLower(
+            HKDF.DeriveKey(
+                HashAlgorithmName.SHA256,
+                resumeSecret,
+                32,
+                [],
+                "LetsControl v1 Resume Id"u8.ToArray()
+            )
+        );
     }
+
+    // Where Both Meet Again On The Relay, Unknown To It
+    public string ResumeId { get; }
 
     public static async Task<SecureChannel> AgreeAsync(
         string code,
@@ -81,17 +97,15 @@ public sealed class SecureChannel : IDisposable
                 keyingMaterial
             );
 
-            // One Key Each Way, So Nonces Never Repeat Under One
+            // One Key Each Way, Then The Secret Resumes Start From
             var keys = HKDF.DeriveKey(
                 HashAlgorithmName.SHA256,
                 BigIntegers.AsUnsignedByteArray(384, keyingMaterial),
-                64,
+                96,
                 [],
                 "LetsControl v1"u8.ToArray()
             );
-            return isSharer
-                ? new SecureChannel(keys.AsSpan(0, 32), keys.AsSpan(32))
-                : new SecureChannel(keys.AsSpan(32), keys.AsSpan(0, 32));
+            return new SecureChannel(keys.AsSpan(0, 64), keys[64..], isSharer);
         }
         catch (Exception exception)
             when (exception
@@ -105,6 +119,19 @@ public sealed class SecureChannel : IDisposable
         {
             throw new WrongCodeException(exception);
         }
+    }
+
+    public SecureChannel Resumed(byte[] nonces)
+    {
+        // Both Random Halves Salt Fresh Keys, Counters Start Again
+        var keys = HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            _resumeSecret,
+            64,
+            nonces,
+            "LetsControl v1 Resume"u8.ToArray()
+        );
+        return new SecureChannel(keys, _resumeSecret, _isSharer);
     }
 
     public byte[] Seal(ReadOnlySpan<byte> plain)
@@ -208,8 +235,18 @@ public sealed class SecureChannel : IDisposable
             }
         }
 
+        // A Resume Meets Under One Id, Talking Under New Keys
+        var nonces = RandomNumberGenerator.GetBytes(64);
+        var resumed =
+            sharer is not null
+            && helper is not null
+            && sharer.ResumeId == helper.ResumeId
+            && sharer.Resumed(nonces) is var back
+            && helper.Resumed(nonces) is var forth
+            && forth.Open(back.Seal(hello)).AsSpan().SequenceEqual(hello)
+            && back.Open(forth.Seal(hello)).AsSpan().SequenceEqual(hello);
         var (wrongSharer, wrongHelper) = Pair("482913275", "482913276").GetAwaiter().GetResult();
-        return talks && replayRefused && wrongSharer is null && wrongHelper is null;
+        return talks && replayRefused && resumed && wrongSharer is null && wrongHelper is null;
     }
 
     private static async Task<(SecureChannel? Sharer, SecureChannel? Helper)> Pair(

@@ -364,3 +364,6 @@ FodyWeavers.xsd
 
 # Custom
 /.claude/launch.json
+
+# Visual Studio's Own Launch Profiles, Never Shared
+**/Properties/launchSettings.json
