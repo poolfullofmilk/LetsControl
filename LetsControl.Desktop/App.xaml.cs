@@ -2,6 +2,7 @@ using System.Windows;
 using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Theming;
 using LetsControl.Services.Session;
+using LetsControl.Services.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using MudBlazor;
@@ -81,6 +82,9 @@ public partial class App : Application
         };
 
         _ = Task.Run(() => SecureChannel.SelfTest());
+
+        // Each Release Unpacks Itself, The Old Copies Go
+        _ = Task.Run(OldUnpacks.Remove);
         s_logger.Info(
             $"Started {AppInfo.DisplayName} {AppInfo.VersionText} On {AppInfo.WindowsText}, .NET {Environment.Version}{(AppInfo.SandboxRoot is null ? "" : ", Sandboxed")}"
         );

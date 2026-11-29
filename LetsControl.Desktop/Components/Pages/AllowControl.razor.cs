@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using LetsControl.Data.Enums;
 using LetsControl.Desktop.Components.Shared.Dialogs;
-using LetsControl.Services.Input;
 using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -29,9 +28,6 @@ public partial class AllowControl : IDisposable
     private IDialogReference? _question;
     private bool _asking;
 
-    // Switch Screen Shows Only With Another Screen To Pick
-    private int _screens;
-
     protected override void OnInitialized()
     {
         Sharing.Changed += OnChanged;
@@ -49,11 +45,6 @@ public partial class AllowControl : IDisposable
     {
         _ = InvokeAsync(async () =>
         {
-            if (Sharing.State == ShareState.Live)
-            {
-                _screens = ScreenMap.Count;
-            }
-
             StateHasChanged();
 
             // Answered, Timed Out Or Its Helper Gone, It Closes

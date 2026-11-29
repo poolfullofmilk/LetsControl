@@ -11,7 +11,7 @@
             <TitleContent>
                 @* Control Chip *@
                 <MudChip T="string"
-                         Icon="@(Controlling.ControlAllowed ? Icons.Material.Rounded.Mouse : Icons.Material.Rounded.Visibility)"
+                         Icon="@(Controlling.ControlAllowed ? Icons.Material.Rounded.Mouse : Icons.Material.Rounded.DesktopWindows)"
                          Size="Size.Small"
                          Variant="Variant.Text"
                          Class="ma-0">
@@ -35,8 +35,16 @@
                     @* Ask Button *@
                     <IconButton Icon="@Icons.Material.Rounded.Mouse"
                                 Text="Ask for Control"
+                                DisabledText="@(Controlling.Asked ? "Asked for Control" : null)"
                                 Disabled="@(Controlling.State != ControlState.Live || Controlling.Asked)"
                                 OnClick="Controlling.AskForControlAsync" />
+                }
+                @if (Controlling.SoundShared)
+                {
+                    @* Mute Button *@
+                    <IconButton Icon="@(Controlling.SoundMuted ? Icons.Material.Rounded.VolumeOff : Icons.Material.Rounded.VolumeUp)"
+                                Text="@(Controlling.SoundMuted ? "Unmute Their Sound" : "Mute Their Sound")"
+                                OnClick="@(() => Controlling.SetMutedAsync(!Controlling.SoundMuted))" />
                 }
                 @* Size Button *@
                 <IconButton Icon="@(Controlling.ActualSize ? Icons.Material.Rounded.FitScreen : Icons.Material.Rounded.ZoomIn)"
@@ -66,6 +74,10 @@
                                 playsinline
                                 disablepictureinpicture
                                 aria-label="Their Screen" />
+                    <MudElement HtmlTag="img"
+                                Class="remote-cursor"
+                                alt=""
+                                hidden />
                     @if (Controlling.State == ControlState.Starting)
                     {
                         <Loading Class="centred-spinner" />

@@ -39,8 +39,17 @@ public sealed class Controlling
     // Their Picture Has The Keyboard In The Helper's Window
     public bool RemoteFocused { get; private set; }
 
+    // Their Sound Arrives, Heard Unless Muted Here
+    public bool SoundShared { get; private set; }
+
+    public bool SoundMuted { get; private set; }
+
+    // Paused Or Reconnecting, Nothing They Press Would Land
+    public bool Held { get; private set; }
+
     // Every Key Goes To Them, Windows And Alt Tab Included
-    public bool KeysCaptured => State == ControlState.Live && ControlAllowed && RemoteFocused;
+    public bool KeysCaptured =>
+        State == ControlState.Live && ControlAllowed && RemoteFocused && !Held;
 
     public event Action? Changed;
 
@@ -221,6 +230,9 @@ public sealed class Controlling
             ActualSize = false;
             Asked = false;
             RemoteFocused = false;
+            Held = false;
+            SoundShared = false;
+            SoundMuted = false;
             _partnerLeft = false;
             Set(ControlState.Off);
         }
@@ -236,7 +248,7 @@ public sealed class Controlling
             await _page.CallAsync("letsControl.stop");
             if (_peer is { } peer)
             {
-                await TellQuietlyAsync(peer, new { kind = "bye" });
+                await peer.TellQuietlyAsync(new { kind = "bye" });
             }
 
             _ended?.TrySetResult("stopped");
@@ -249,6 +261,11 @@ public sealed class Controlling
     public Task FullScreenAsync()
     {
         return _page?.CallAsync("letsControl.fullScreen") ?? Task.CompletedTask;
+    }
+
+    public Task FocusPictureAsync()
+    {
+        return _page?.CallAsync("letsControl.focus") ?? Task.CompletedTask;
     }
 
     public async Task SetActualSizeAsync(bool actualSize)
@@ -292,6 +309,30 @@ public sealed class Controlling
         if (focused != RemoteFocused)
         {
             RemoteFocused = focused;
+            Changed?.Invoke();
+        }
+    }
+
+    [JSInvokable]
+    public void OnSound(bool shared)
+    {
+        SoundShared = shared;
+        Changed?.Invoke();
+    }
+
+    public async Task SetMutedAsync(bool muted)
+    {
+        SoundMuted = muted;
+        await (_page?.CallAsync("letsControl.muteSound", muted) ?? Task.CompletedTask);
+        Changed?.Invoke();
+    }
+
+    [JSInvokable]
+    public void OnHeld(bool held)
+    {
+        if (held != Held)
+        {
+            Held = held;
             Changed?.Invoke();
         }
     }
@@ -374,7 +415,7 @@ public sealed class Controlling
         try
         {
             s_logger.Info("Lost The Connection, Resuming");
-            await TellQuietlyAsync(old, new { kind = "resume" });
+            await old.TellQuietlyAsync(new { kind = "resume" });
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             limit.CancelAfter(s_resumeLimit);
             await RejoinAsync(ended, stop.Token, limit.Token);
@@ -383,7 +424,7 @@ public sealed class Controlling
             while (
                 !ended.Task.IsCompleted
                 && !limit.IsCancellationRequested
-                && !await IsConnectedAsync()
+                && !await _page.IsConnectedAsync()
             )
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), limit.Token)
@@ -395,7 +436,7 @@ public sealed class Controlling
                 return;
             }
 
-            if (await IsConnectedAsync())
+            if (await _page.IsConnectedAsync())
             {
                 s_logger.Info("Resumed The Session");
                 return;
@@ -412,34 +453,6 @@ public sealed class Controlling
         finally
         {
             _resuming = false;
-        }
-    }
-
-    private async Task<bool> IsConnectedAsync()
-    {
-        try
-        {
-            return _page is not null && await _page.InvokeAsync<bool>("letsControl.connected");
-        }
-        catch (Exception exception)
-            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
-        {
-            return false;
-        }
-    }
-
-    private static async Task TellQuietlyAsync(Peer peer, object message)
-    {
-        // The Link May Be Dead, Then Nothing Is Lost
-        try
-        {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await peer.SendAsync(message, limit.Token);
-        }
-        catch (Exception exception)
-            when (Peer.IsNetworkFailure(exception) || exception is ObjectDisposedException)
-        {
-            s_logger.Debug($"Failed To Tell Them, {exception.GetType().Name}");
         }
     }
 

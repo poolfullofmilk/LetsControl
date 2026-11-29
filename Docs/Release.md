@@ -4,11 +4,11 @@ The build and publish notes, the demo and how it is made, the README and how a r
 
 ## Publish
 
-- One self contained exe, `LetsControl_v<Version>.exe`, 85.9 MB for v1.0: `IncludeAllContentForSelfExtract` and the `BundleWebRoot` target pack `wwwroot` inside it, unpacked once on first start; ReadyToRun; `NETSDK1244` turned into a message, like LetsClip. `RemoveLooseWebRoot` deletes the loose `wwwroot` only from a single file publish, so a Debug publish (the two network test's build) keeps it.
+- One self contained exe, `LetsControl_v<Version>.exe`, 85.9 MB for v1.0: `IncludeAllContentForSelfExtract` and the `BundleWebRoot` target pack `wwwroot` inside it, unpacked once on first start, and a newer version removes the older unpacked copies at start (`OldUnpacks`); ReadyToRun; `NETSDK1244` turned into a message, like LetsClip. `RemoveLooseWebRoot` deletes the loose `wwwroot` only from a single file publish, so a Debug publish (the two network test's build) keeps it.
 - `dotnet publish LetsControl.Desktop -c Release -o <folder>` leaves only the exe there. Without `-o`, publishing while a Debug `bin` exists beside a custom `BaseOutputPath` can pull that `bin` in as content; with `-o` and no `BaseOutputPath` it never did.
 - The lone exe test: copy the exe alone into an empty folder and start it there (`Docs/Verify.md`).
 - `.github/workflows/build.yml` builds Release with warnings as errors, runs the relay test (`node Tests/relay.mjs Release` on Node 24), `dotnet format analyzers` and `style` at info on every project and `csharpier check .` (CSharpier 1.3.0) on every push and pull request, like LetsClip's. RazorStyle and the comment and Title Case scans stay local.
-- Versions: `<Version>1.0.2</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.2` in About and the log. The next release is `1.0.3`, LetsClip's patch steps.
+- Versions: `<Version>1.0.3</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.3` in About and the log. The next release is `1.0.4`, LetsClip's patch steps.
 
 ## Releasing
 
@@ -47,5 +47,6 @@ $env:DEMO_ZOOM = $null
 - `compose.py` draws each 100 ms: the sharing screen from pass 2 with the taskbar strip covered by the stage and, while live, the bar filmed in pass 1 at the same time after going live (so its time ticks) and the red frame; the helper's page in a window of its own shape on a calm wallpaper with its pointer; both scaled to 768 x 432 with rounded corners and their labels. Identical frames merge, so Pillow writes fewer frames with longer durations.
 - Check it frame by frame: decode every frame with Pillow, make contact sheets with each frame's time, and look at the key moments full size (the code typed, the dialog, live, the switch, the stop, the reset). The bar and frame end exactly at the Stop click (`stopped` in `events.json`).
 - 26 November 2026: 187 frames composed (108 after merging), 18.7 s, 340 KB, with the 32 px code and the bar's ticking time.
+- 29 November 2026, for v1.0.3 with the Screen row on Allow Control: 188 frames composed (115 after merging), 380 KB, the full one 2.2 MB. Start from empty `pass1` and `pass2` folders: a `stop` file left in one by an earlier demo makes `grab.py` stop at once and truncate its frame list, and `compose.py` then fails on an empty list.
 - 28 November 2026, for v1.0.2 with both monitors (the helper's window on the portrait one, the sharer's centred on the main one, Night Light in place of `Office Wi-Fi`, the two line bar): 202 frames composed (124 after merging), 20 s, 403 KB. `Set-Stage.ps1` now deletes each sandbox's `settings.json` first, since a copy left pointing at the edge pass's local relay showed no code, and `compose.py` skips a filmed frame whose bar is empty: the bar can lose the top for the instant between a click on the topmost stage and its foreground hook raising it again.
 - 28 November 2026, for v1.0.1 on one monitor (`Set-Stage.ps1` shares `Entire screen` there, the helper's window bottom right, clear of the switch): 200 frames (118 after merging), 20.0 s, 337 KB, with the dialog's one line and the bar's mode chip and Pause.

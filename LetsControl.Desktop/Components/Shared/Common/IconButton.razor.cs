@@ -21,6 +21,14 @@ public partial class IconButton
     [Parameter]
     public bool Disabled { get; set; }
 
+    // Said While Disabled, Else The Tooltip Hides Then
+    [Parameter]
+    public string? DisabledText { get; set; }
+
     [Parameter]
     public EventCallback OnClick { get; set; }
+
+    private string TooltipText => Disabled ? DisabledText ?? Text : Text;
+
+    private bool TooltipHidden => Disabled && DisabledText is null;
 }

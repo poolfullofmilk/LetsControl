@@ -2,7 +2,69 @@
 
 Every dated round, newest first: what changed, the owner's picks, what was measured and why. The other files in `Docs` hold the current rules and what LetsControl does now; this one keeps the reasons and numbers behind them, so search it for a name or a number rather than reading it whole. A new round adds its own day at the top.
 
+## 29 November 2026
+
+### Round 11, The Sweep's Whole List, Then v1.0.3
+
+The owner asked for a sweep of the app in its final form as a list to choose from, the picker fixed with LetsClip's (`I have a clean picker in my other project LetsClip, use that`) and a shorter edge pass (`Do like 10 or 20 shorter ones from now on`), then chose `All of them`, asked for 15 to 20 minutes of testing and the whole publish flow while away. A background agent swept the app (24 findings, checked in the code before the list) and another rewrote the edge pass; the rest was done in the session.
+
+- **The screen**: Chromium's picker and everything kept only for it are gone (`getDisplayMedia`, the picked track's size, the window-picked retry, `--auto-select-desktop-capture-source`, `LETSCONTROL_SCREEN`, the hidden Chromium notice, the `screen:N:0` matching, `MayCapture`, Switch Screen, the `en-US` page language). LetsClip's monitor select (`ChoiceSelect`, `FieldDetail`) chooses it on Allow Control and during a session, LetsClip's outlines name each monitor while the list is open, and the choice is remembered (`Screen`). The page never captures; WebView2 refuses every capture it asks for.
+- **The picture**: the monitor's own rate up to 100 (`PictureRate`); 120, the sweep's idea for even gaps on 240 Hz, was measured and dropped (62 to 91 fps, up to 67 ms on the game stage, against 98 to 100 at 34 ms). A still screen sharpens once 150 ms after its last change. The cursor travels apart and the helper draws it. The device, converter and buffers live for the window's life; a lost GPU restarts the capture; a slot never freed counts as free after half a second; the page releases its buffers; a failing encoder retries the better one after 10 s and ends the session after the last fails twice; no encoder at all says so; a slow helper decoder skips to a whole frame and asks again each second. Frames, cursor, sound and input travel as plain WebView2 messages.
+- **Sound**: Share Sound, off at every start, shares the speakers' sound through WASAPI loopback as stereo Opus at 128 kbps; the helper can mute it.
+- **Safety**: DevTools and host objects off; the helper's input limited to 500 moves and 200 other messages a second; their clicks and keys on LetsControl's own window refused.
+- **Friendliness**: `Waiting for Their Mouse`; `Hold Esc to Leave Full Screen`; `Asked for Control`; the title buttons give the keyboard back to the picture; Enter with too few digits says so; the keyboard hook installed afresh each time and off while paused or reconnecting; one size for every primary button; the picture chip reads four times a second over the last second (the owner: `The FPS shown can also be a bit faster`).
+- **Cleanup**: the quiet send and the connected check shared by both sides (`Peer.TellQuietlyAsync`, `PageScript.IsConnectedAsync`); older versions' unpacked copies removed at start (`OldUnpacks`) instead of leaving LetsClip's single file layout; stale WebRTC lines in the docs, and the TURN cost at today's bitrate.
+- **Not done**: real packet loss could not be made without installing a driver; the rest of the resume code stays apart on each side, as its five differences outweigh what a shared copy would save.
+- **The owner's question**: frames leave only when the screen changes, so a video shows its own frame rate (a 25 fps video reads about 25, lower while its picture holds still), and anything moving faster reaches the monitor's rate up to 100.
+- **Tests**: the relay test 14 of 14, the scenario test 16 of 16, the new edge pass 64 of 66 then its two fixed and passing (see `Docs/Verify.md`), and the stage measurements at 100 and 120.
+
 ## 28 November 2026
+
+### Round 10, Classic Sharing Removed
+
+The owner: `Remove the fallback thing, just keep the now, new, default one. Delete all old code related to it if unused, be thorough and do this cleanly.`
+
+- **Gone**: `Classic.js`, the More menu's `Classic Sharing`, `UserSettings.ClassicSharing`, `letsControl.size`, the page side of `RemapAsync`, `Sharing.OwnPicture`, `SharedScreen.Own`, the helper's `ontrack` and codec order, the answer's start bitrate, and the track's `contentHint` and frame rate on the picker; Pause and Switch Screen no longer touch a track. `Docs/Classic.md` stays as its record, pointing at commit `b1afb1e` for the code.
+- **Tests**: relay, the scenario test, edge cases 28 to 37, 40, 44, 54 and 60.
+
+### Round 9, A Sweep Of The Picture
+
+The owner: `Hold off and do a proper sweep to improve anything possible. Be detailed and do proper research.`
+
+- **Other GPUs**: the GPU's H.264, refused by WebCodecs above 60 frames a second, is now told 60 and encodes 100 (98 to 100 fps, 33 ms); AV1 in software keeps an even 60 with no frame waiting and coarser detail when the CPU falls behind (60 fps, 33 to 38 ms, where it gave 69 to 82 fps at 108 ms); no GPU at all captures through Windows' software renderer.
+- **Screen content tools** (`contentHint: "text"`): half the bitrate and CPU for software AV1, no change on the GPU.
+- **Startup**: one monitor skips Chromium's picker (0.4 to 1.7 s from the yes to the picture instead of about 6 s on this PC today); the capture starts while the connection is made. The picker itself grew from 0.3 s to 5.3 s over a day of tests: the graphics driver's device creation, any program's, took 2.5 s by then.
+- **Measured, not changed**: the delay is 17 to 18 ms from a presented frame to a decoded one, 13 to 17 of it the GPU's encoder; pointer input takes 6 ms under a full picture; ten minutes of a game held 96 to 101 fps every second at 33 to 35 ms with memory flat; a real resolution change follows. Data channel priorities and WebView2's texture streams are not available.
+
+### Round 8, The Picture, Entirely
+
+The owner, shown the two ways side by side: `I don't want the old one involved at all if possible, but document in a seperate, super detailed file just in case we ever need to switch. Implement the new one entirely, rewrite anything and everything needed in detail, take your time, make sure every single thing is right ... Consistency and stability is the most important here ... If we can keep the "old" way, could we make a switch in the 3 dot menu`, then mid round: `100 is also fine, as long as it makes sense and is the most stable, I don't like FPS drops for any reason`.
+
+- **The app's own picture is the only one by default** (`Docs/Session.md`, The Picture): the test switch and the automatic handover to WebRTC video are gone; Classic Sharing is a More menu item, off by default, in its own `Classic.js` and its own doc (`Docs/Classic.md`), chosen once when sharing starts.
+- **100 frames a second, evenly**: Windows rounds a capture interval up to whole refreshes (8.3 ms gave 94 on a 240 Hz monitor), so it is asked for every refresh and the app keeps an even pace of 100.
+- **Steady bitrate**: changing a GPU encoder's bitrate forces a whole frame each time (measured), so the bitrate is steered through each frame's quantizer, against a target that follows how long data waits in line. Three tries before it were wrong and measured so: limits that followed the target or the frame size fed back into themselves (2 Mbps forever after a freeze, 20 to 40 Mbps on a fast link, a sawtooth on a 15 Mbps one).
+- **Failures**: a capture that keeps failing or loses its monitor restarts, three times a minute, then the session ends with `Could not capture your screen, try again`; a failing encoder gives way to the next; a decoder error asks for a whole frame; a frozen link keeps its rate for when it is back.
+- **Measured** against Classic Sharing on video, a game, scrolling text and a still page, on a fast link, a 15 Mbps one and through a 1.5 s freeze: 97 to 101 fps every second at 33 to 38 ms where Classic gave 49 to 60 at 57 to 108; back to 99 to 100 fps the second after a freeze.
+- **Tests**: relay 14 of 14, the scenario test 16 of 16 on both ways, edge cases 28 to 37, 40 and 60.
+
+### Round 7, The App's Own Picture At 120
+
+The owner: `It would be nice if we could try 120 FPS, I don't want to go higher than that.. So implement everything you suggested and test thoroughly? Make the test short and quick but still realistic to what real life would be like, I just want to know if it truly is better.. What the ups and downs are compared to what we have now.`
+
+- **Built behind a test switch** (`Docs/Session.md`, The App's Own Picture): Windows Graphics Capture at up to 120, the GPU's video processor to NV12, shared buffers into the page, WebCodecs AV1 on the GPU over a data channel, its own speed control, and WebRTC video from the same frames when the link is slow. Services and Desktop now target `net11.0-windows10.0.26100.0` for the WinRT capture.
+- **Measured**: on a fast link 100 fps instead of 60, half the delay (34 instead of 62 to 90 ms) and less CPU; slow links fall back to WebRTC within 3 s and then run at 87 to 96 fps; a still page reads a little less true in colour. Packet loss, other GPUs and 4K are not measured yet.
+- **Found on the way**: the capture item must be held or Windows stops capturing; the conversion's self test ran in parallel inside its own type initializer and hung; a shared buffer refuses the capture thread; Chromium's RGB to NV12 for GPU encoders is wrong; a frozen link must not count as a slow one.
+- **Tests**: relay 14 of 14, the scenario test 16 of 16 on both paths, edge cases 28 to 37 and 40 on the app's own picture.
+- **View Only's icon**: the eye became a monitor (`DesktopWindows`) on the chip, the consent dialog and the bar, the owner's pick B of six (`I don't like the "Eye" icon`).
+
+### Round 6, The Most The Link Allows
+
+The owner: `Is this the most stable and consistent as it can be? Like, try another "way" of sharing the screen and check if the resolution, FPS and bitrate is actually the maximum there can be`, then `I mean WHOLE different ways of screensharing, like whatever it can be`, then, shown the results: `I don't mind color, the most important thing is Bitrate, but also resolution and FPS. These 3. Weak networks would default to something else like lower resolution? With a MudChip showing network is slow?`
+
+- **Other ways of sharing, measured** (`Docs/Session.md`, Picture Fidelity): today's WebRTC path, the GPU encoders (Parsec style), lossless tiles (VNC style), Windows' own RDP sharing engine and AV1 4:4:4 through WebCodecs over a data channel. Only the last is both sharper and a steady 60, and only in colour, which the owner does not mind, so WebRTC stays.
+- **Bitrate**: never capped by LetsControl; the encoder sits at its finest step using 13 to 17 Mbps whatever the cap. The cap rose to 60 Mbps for 4K screens.
+- **Slow links**: a smaller picture measured blurrier and slower for text, so the size stays and the helper sees `Slow Network` while the sharer's upload is under 5 Mbps (`watchLink`, the `status` message's `slow`, `PictureInfo.Slow`).
+- **Tests**: relay 14 of 14, scenario 16 of 16, edge cases 28 to 37, 40 and 60, all passing.
 
 ### Round 5, A Truthful Picture, Every Key Theirs, Nothing Shifting
 

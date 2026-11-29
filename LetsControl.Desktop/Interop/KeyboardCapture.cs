@@ -27,14 +27,16 @@ public static unsafe partial class KeyboardCapture
     {
         // Hooked Only While Their Picture Has The Keyboard
         (s_window, s_fullScreen, s_send) = (window, fullScreen, send);
-        if (capturing && s_hook == 0)
-        {
-            s_hook = SetWindowsHookExW(LowLevelKeyboard, &OnKey, GetModuleHandleW(null), 0);
-        }
-        else if (!capturing && s_hook != 0)
+        if (s_hook != 0)
         {
             _ = UnhookWindowsHookEx(s_hook);
             s_hook = 0;
+        }
+
+        // Hooked Afresh Each Time, Windows Drops A Slow Hook Silently
+        if (capturing)
+        {
+            s_hook = SetWindowsHookExW(LowLevelKeyboard, &OnKey, GetModuleHandleW(null), 0);
         }
     }
 

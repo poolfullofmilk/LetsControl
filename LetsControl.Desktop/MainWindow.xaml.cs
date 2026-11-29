@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -9,6 +10,7 @@ using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Components;
 using LetsControl.Desktop.Interop;
 using LetsControl.Services.Session;
+using LetsControl.Services.Sound;
 using LetsControl.Services.Storage;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
@@ -33,7 +35,10 @@ public partial class MainWindow : Window
     private ShareState _shownState;
     private SessionBar? _bar;
     private QuestionCard? _card;
-    private uint _browserProcessId;
+    private CoreWebView2? _browser;
+    private readonly PictureFeed _feed;
+    private readonly CursorFeed _cursor;
+    private SoundCapture? _sound;
     private bool _ending;
 
     public MainWindow(IServiceProvider services, Sharing sharing, Controlling controlling)
@@ -43,6 +48,8 @@ public partial class MainWindow : Window
         _sharing = sharing;
         _controlling = controlling;
         ShowActivated = !s_quiet;
+        _feed = new PictureFeed(() => _browser, Dispatcher, () => _ = _sharing.CaptureLostAsync());
+        _cursor = new CursorFeed(() => _browser, Dispatcher);
         TaskbarItemInfo = new TaskbarItemInfo();
         _sharing.Changed += () => Dispatcher.InvokeAsync(ShowSharing);
         _sharing.Pointing += (x, y, clicking) => _bar?.HelperAt(x, y, clicking);
@@ -124,11 +131,9 @@ public partial class MainWindow : Window
         {
             // Set In Code, Elevated Starts Ignore Environment Variables
             initializing.UserDataFolder = Path.Combine(AppInfo.LocalDirectory, "WebView2");
-            initializing.EnvironmentOptions = new CoreWebView2EnvironmentOptions(BrowserArguments())
-            {
-                // A Lone Monitor Reads Entire Screen Only In English
-                Language = "en-US",
-            };
+            initializing.EnvironmentOptions = new CoreWebView2EnvironmentOptions(
+                BrowserArguments()
+            );
         };
         page.BlazorWebViewInitialized += (_, initialized) =>
             SetUpBrowser(page, initialized.WebView.CoreWebView2);
@@ -137,12 +142,11 @@ public partial class MainWindow : Window
 
     private static string BrowserArguments()
     {
-        // One Monitor Shares Without A Picker, Several Show Chromium's Own
-        var screen = AppInfo.TestSwitch("LETSCONTROL_SCREEN") ?? "Entire screen";
-        var arguments = $"--auto-select-desktop-capture-source=\"{screen}\"";
-
         // Addresses Travel Sealed After The Yes, Real Ones Help Offices
-        arguments += " --disable-features=WebRtcHideLocalIpsWithMdns";
+        var arguments = "--disable-features=WebRtcHideLocalIpsWithMdns";
+
+        // Their Sound Plays Without A Click In This Window
+        arguments += " --autoplay-policy=no-user-gesture-required";
 
         // Sandboxed Tests Drive The Page Over The DevTools Protocol
         if (AppInfo.TestSwitch("LETSCONTROL_DEBUG_PORT") is { } port)
@@ -155,7 +159,7 @@ public partial class MainWindow : Window
 
     private void SetUpBrowser(BlazorWebView page, CoreWebView2 browser)
     {
-        _browserProcessId = browser.BrowserProcessId;
+        _browser = browser;
 
         // Page Background Before The First Paint, No White Flash
         page.WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(0x20, 0x20, 0x20);
@@ -186,6 +190,11 @@ public partial class MainWindow : Window
         browser.Settings.IsStatusBarEnabled = false;
         browser.Settings.IsGeneralAutofillEnabled = false;
         browser.Settings.IsPasswordAutosaveEnabled = false;
+        browser.Settings.AreHostObjectsAllowed = false;
+
+        // No DevTools, Except For Tests Driving A Sandbox
+        browser.Settings.AreDevToolsEnabled =
+            AppInfo.TestSwitch("LETSCONTROL_DEBUG_PORT") is not null;
         browser.NewWindowRequested += (_, requested) => requested.Handled = true;
 
         // No Camera, Microphone, Location Or Anything Else, Ever
@@ -195,13 +204,22 @@ public partial class MainWindow : Window
             requested.State = CoreWebView2PermissionState.Deny;
         };
 
-        // Captured Only After The Sharer's Yes, Whatever The Page Asks
+        // The App Captures Itself, The Page Never Does
         browser.ScreenCaptureStarting += (_, starting) =>
         {
-            starting.Cancel = !_sharing.MayCapture;
-            s_logger.Info(
-                starting.Cancel ? "Refused A Screen Capture" : "Allowed The Screen Capture"
-            );
+            starting.Cancel = true;
+            s_logger.Warn("Refused A Screen Capture");
+        };
+        // The Helper's Input Comes As A Plain Message, Never Blazor's
+        browser.WebMessageReceived += (_, received) =>
+        {
+            if (
+                received.TryGetWebMessageAsString() is { } message
+                && message.StartsWith("input:", StringComparison.Ordinal)
+            )
+            {
+                _sharing.OnInput(message[6..]);
+            }
         };
         browser.ContainsFullScreenElementChanged += (_, _) =>
             ShowFullScreen(browser.ContainsFullScreenElement);
@@ -241,6 +259,42 @@ public partial class MainWindow : Window
 
         _shownState = state;
 
+        // The Capture Starts While Connecting, Rests When Paused, Ends After
+        var sharing = _sharing.Screen.Width > 0 && state is ShareState.Starting or ShareState.Live;
+        if (sharing && !_sharing.Paused)
+        {
+            _feed.Run(_sharing.Screen);
+            _cursor.Run(_sharing.Screen);
+        }
+        else if (sharing)
+        {
+            _feed.Pause();
+            _cursor.Stop();
+        }
+        else
+        {
+            _feed.Stop();
+            _cursor.Stop();
+        }
+
+        // Their Speakers Shared Only While Live, Asked And Unpaused
+        if (state == ShareState.Live && _sharing.SoundShared && !_sharing.Paused)
+        {
+            _sound ??= new SoundCapture(
+                (samples, rate) =>
+                    Dispatcher.BeginInvoke(() =>
+                        _browser?.PostWebMessageAsString(
+                            $"sound:{rate}:{Convert.ToBase64String(MemoryMarshal.AsBytes(samples.AsSpan()))}"
+                        )
+                    )
+            );
+        }
+        else
+        {
+            _sound?.Dispose();
+            _sound = null;
+        }
+
         // Red On The Taskbar Too, Seen From Every Monitor
         TaskbarItemInfo.ProgressState =
             state == ShareState.Live
@@ -264,7 +318,6 @@ public partial class MainWindow : Window
         if (_bar is null)
         {
             _bar = new SessionBar(_sharing);
-            SessionBar.HideBrowserNotice(_browserProcessId);
             WindowState = WindowState.Minimized;
         }
 
@@ -283,7 +336,7 @@ public partial class MainWindow : Window
         _ = Dispatcher.InvokeAsync(async () =>
         {
             await Task.Delay(500);
-            await _sharing.RemapAsync();
+            _sharing.Remap();
         });
     }
 
@@ -336,6 +389,9 @@ public partial class MainWindow : Window
 
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _feed.Dispose();
+        _cursor.Dispose();
+        _sound?.Dispose();
         base.OnClosing(eventArgs);
     }
 

@@ -245,3 +245,37 @@
         color: inherit;
         margin-left: 8px;
     }
+
+/* A Select In A Setting Row, LetsClip's Fixed Width */
+.fixed-width {
+    flex: none !important;
+    width: 400px;
+    max-width: 100%;
+}
+
+/* A Closed Select Shows Its Item's Greyed Detail */
+.field-detail {
+    position: relative;
+    min-width: 0;
+}
+
+    .field-detail[data-detail]::after {
+        content: attr(data-detail);
+        position: absolute;
+        top: 50%;
+        right: 44px;
+        max-width: 45%;
+        overflow: hidden;
+        color: var(--mud-palette-text-secondary);
+        font-size: var(--mud-typography-body2-size);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        pointer-events: none;
+        translate: 0 -50%;
+    }
+
+    /* MudBlazor's End Adornment Zeroes This Padding, This Wins */
+    .field-detail[data-detail] input.mud-input-root {
+        padding-right: calc(45% + 16px) !important;
+        text-overflow: ellipsis;
+    }

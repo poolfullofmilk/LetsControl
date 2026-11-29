@@ -37,7 +37,9 @@ public sealed unsafe partial class SessionBar : Window
     private const double PointerSide = 32;
 
     // The Helper's Own Chip Icons, Straight From MudBlazor
-    private static readonly Geometry s_viewIcon = Overlay.IconOf(Icons.Material.Rounded.Visibility);
+    private static readonly Geometry s_viewIcon = Overlay.IconOf(
+        Icons.Material.Rounded.DesktopWindows
+    );
     private static readonly Geometry s_controlIcon = Overlay.IconOf(Icons.Material.Rounded.Mouse);
     private static readonly Geometry s_timeIcon = Overlay.IconOf(Icons.Material.Rounded.Schedule);
     private static readonly Geometry s_toCornerIcon = Overlay.IconOf(
@@ -267,26 +269,6 @@ public sealed unsafe partial class SessionBar : Window
         }
     }
 
-    public static void HideBrowserNotice(uint browserProcess)
-    {
-        // Chromium's Own Notice Names 0.0.0.1, Hidden Like Its Button
-        var context = (browserProcess, new List<nint>());
-        var handle = GCHandle.Alloc(context);
-        try
-        {
-            _ = EnumWindows(&Collect, GCHandle.ToIntPtr(handle));
-        }
-        finally
-        {
-            handle.Free();
-        }
-
-        foreach (var window in context.Item2)
-        {
-            _ = ShowWindow(window, 0);
-        }
-    }
-
     public new void Close()
     {
         _everySecond.Stop();
@@ -321,27 +303,6 @@ public sealed unsafe partial class SessionBar : Window
         Overlay.Raise(_frame);
         Overlay.Raise(_pointer);
         Overlay.Raise(this);
-    }
-
-    [UnmanagedCallersOnly]
-    private static int Collect(nint window, nint state)
-    {
-        var (browserProcess, found) = ((uint, List<nint>))GCHandle.FromIntPtr(state).Target!;
-        var title = stackalloc char[128];
-        var length = GetWindowTextW(window, title, 128);
-        if (
-            GetWindowThreadProcessId(window, out var process) != 0
-            && process == browserProcess
-            && new string(title, 0, length).EndsWith(
-                " is sharing your screen.",
-                StringComparison.Ordinal
-            )
-        )
-        {
-            found.Add(window);
-        }
-
-        return 1;
     }
 
     private static void Reserve(FrameworkElement element, Action<string> show, string[] texts)
@@ -498,23 +459,6 @@ public sealed unsafe partial class SessionBar : Window
         ref uint size,
         uint headerSize
     );
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool EnumWindows(
-        delegate* unmanaged<nint, nint, int> callback,
-        nint state
-    );
-
-    [LibraryImport("user32.dll")]
-    private static partial int GetWindowTextW(nint window, char* text, int length);
-
-    [LibraryImport("user32.dll")]
-    private static partial uint GetWindowThreadProcessId(nint window, out uint process);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ShowWindow(nint window, int command);
 
     [LibraryImport("user32.dll")]
     private static partial nint SetWinEventHook(

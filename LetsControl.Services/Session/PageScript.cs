@@ -19,4 +19,19 @@ public static class PageScript
             // The Window Is Closing, Its Page Goes With It
         }
     }
+
+    public static async Task<bool> IsConnectedAsync(this IJSRuntime? javaScript)
+    {
+        // Whether Their Picture Flows, False Once The Page Is Gone
+        try
+        {
+            return javaScript is not null
+                && await javaScript.InvokeAsync<bool>("letsControl.connected");
+        }
+        catch (Exception exception)
+            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
 }

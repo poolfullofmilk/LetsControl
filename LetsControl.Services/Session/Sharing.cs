@@ -11,15 +11,16 @@ using NLog;
 
 namespace LetsControl.Services.Session;
 
-public sealed record SharedScreen(string Id, int Width, int Height);
-
 public sealed class Sharing
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
     // Unanswered, The Question Says No By Itself
-    private static readonly TimeSpan s_askLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan s_askLimit = TestTime(
+        "LETSCONTROL_ASK_SECONDS",
+        TimeSpan.FromMinutes(2)
+    );
     private static readonly TimeSpan s_connectLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_retryAfter = TimeSpan.FromSeconds(10);
 
@@ -33,8 +34,14 @@ public sealed class Sharing
     private static readonly TimeSpan s_askShown = TimeSpan.FromMinutes(1);
 
     // Every Half Hour The Sharer Confirms, Like Chrome Remote Desktop
-    private static readonly TimeSpan s_checkEvery = CheckTime(TimeSpan.FromMinutes(30));
-    private static readonly TimeSpan s_checkAnswerTime = CheckTime(TimeSpan.FromMinutes(1));
+    private static readonly TimeSpan s_checkEvery = TestTime(
+        "LETSCONTROL_CHECK_SECONDS",
+        TimeSpan.FromMinutes(30)
+    );
+    private static readonly TimeSpan s_checkAnswerTime = TestTime(
+        "LETSCONTROL_CHECK_SECONDS",
+        TimeSpan.FromMinutes(1)
+    );
 
     private Task _running = Task.CompletedTask;
     private IJSRuntime? _page;
@@ -50,7 +57,7 @@ public sealed class Sharing
     private bool _onDefault = true;
     private bool _resuming;
     private bool _partnerLeft;
-    private bool _switching;
+    private bool _heldBack;
     private long _yoursUntil;
     private long _askedAt;
 
@@ -64,6 +71,9 @@ public sealed class Sharing
 
     // No Frames Leave While Paused, Whatever The Helper's Page Does
     public bool Paused { get; private set; }
+
+    // Their Speakers Heard Too, Off Until Turned On Each Session
+    public bool SoundShared { get; private set; }
 
     // The Picture's Link Dropped And Has Not Come Back Yet
     public bool Reconnecting { get; private set; }
@@ -91,9 +101,8 @@ public sealed class Sharing
 
     public event Action? PointerHidden;
 
-    // Captures Only Between The Sharer's Yes And The Session Starting
-    public bool MayCapture =>
-        (State == ShareState.Starting && _ended?.Task.IsCompleted != true) || _switching;
+    // The Monitor To Share, Picked In The App And Remembered
+    public static ScreenBounds Chosen => ScreenMap.Named(UserSettings.Load().Screen);
 
     public bool IsBusy => State is ShareState.Starting or ShareState.Live;
 
@@ -131,6 +140,19 @@ public sealed class Sharing
         _kept?.TrySetResult();
     }
 
+    public async Task CaptureLostAsync()
+    {
+        if (!IsBusy)
+        {
+            return;
+        }
+
+        // Nothing To Send, So The Session Ends With Why
+        s_logger.Error("Lost The Screen Capture");
+        await SayGoodbyeAsync(null);
+        _ended?.TrySetResult("capture");
+    }
+
     public async Task StopAsync()
     {
         _answer?.TrySetResult(ShareAnswer.Deny);
@@ -147,7 +169,7 @@ public sealed class Sharing
         // The Page Gone Mid Session, Their App Still Hears Goodbye
         if (IsBusy && _peer is { } peer)
         {
-            await TellQuietlyAsync(peer, new { kind = "bye" });
+            await peer.TellQuietlyAsync(new { kind = "bye" });
         }
     }
 
@@ -171,6 +193,19 @@ public sealed class Sharing
         Changed?.Invoke();
     }
 
+    public async Task SetSoundAsync(bool shared)
+    {
+        if (State != ShareState.Live || shared == SoundShared)
+        {
+            return;
+        }
+
+        SoundShared = shared;
+        s_logger.Info(shared ? "Shared Sound" : "Stopped Sharing Sound");
+        await CallAsync("letsControl.setSound", shared);
+        Changed?.Invoke();
+    }
+
     public async Task SetPausedAsync(bool paused)
     {
         if (State != ShareState.Live || paused == Paused)
@@ -191,63 +226,30 @@ public sealed class Sharing
         Changed?.Invoke();
     }
 
-    public async Task SwitchScreenAsync()
+    public void Choose(ScreenBounds screen)
     {
-        if (State != ShareState.Live || _switching || _page is null)
+        // Kept For Next Time, And Shared At Once While Live
+        (UserSettings.Load() with { Screen = screen.Device }).Save();
+        s_logger.Info($"Chose {screen.Device}");
+        if (State == ShareState.Live && screen.Device != Screen.Device)
         {
-            return;
+            InputInjector.ReleaseAll();
+            Map(screen);
         }
 
-        // Chromium's Picker Again, The Old Screen Stays Until Then
-        _switching = true;
-        try
-        {
-            if (
-                await _page.InvokeAsync<SharedScreen?>("letsControl.switchScreen", _stop) is
-                { } shared
-            )
-            {
-                InputInjector.ReleaseAll();
-                if (!Map(shared))
-                {
-                    await StopAsync();
-                }
-            }
-        }
-        catch (JSException exception)
-        {
-            s_logger.Error(exception, "Failed To Switch Screens");
-            Say("Could not share your screen, try again", NoticeLevel.Error);
-        }
-        finally
-        {
-            _switching = false;
-        }
+        Changed?.Invoke();
     }
 
-    public async Task RemapAsync()
+    public void Remap()
     {
-        // The Screen Changed Size Or Place, So Clicks Follow It
-        if (State != ShareState.Live || _page is null)
+        // Screen Moved Or Resized, Capture And Clicks Follow
+        if (State != ShareState.Live)
         {
             return;
         }
 
-        try
-        {
-            if (await _page.InvokeAsync<SharedScreen?>("letsControl.size", _stop) is { } shared)
-            {
-                InputInjector.ReleaseAll();
-                if (!Map(shared))
-                {
-                    await StopAsync();
-                }
-            }
-        }
-        catch (JSException exception)
-        {
-            s_logger.Error(exception, "Failed To Measure The Screen");
-        }
+        InputInjector.ReleaseAll();
+        Map(ScreenMap.Named(Screen.Device));
     }
 
     public void OnSharerInput()
@@ -319,12 +321,11 @@ public sealed class Sharing
     }
 
     [JSInvokable]
-    public void OnWindowPicked()
+    public Task OnPictureLost()
     {
-        Say("Pick a whole screen so they can help you", NoticeLevel.Warning);
+        return CaptureLostAsync();
     }
 
-    [JSInvokable]
     public void OnInput(string message)
     {
         // The Sharer Decides, Whatever The Helper's Page Claims
@@ -356,8 +357,21 @@ public sealed class Sharing
                 return;
         }
 
-        if (!ControlAllowed || Paused || IsYourTurn)
+        if (!ControlAllowed || Paused)
         {
+            return;
+        }
+
+        // The Sharer's Own Mouse Holds Them Back, Told So
+        if (IsYourTurn)
+        {
+            _ = HoldBackAsync();
+            return;
+        }
+
+        if (InputInjector.ReachesThisApp(input, Screen))
+        {
+            s_logger.Warn($"Refused Their {input.Kind} On LetsControl Itself");
             return;
         }
 
@@ -388,6 +402,26 @@ public sealed class Sharing
 
         var (x, y) = InputInjector.PixelOf(Screen, input.X, input.Y);
         PointerShown?.Invoke(x, y);
+    }
+
+    private async Task HoldBackAsync()
+    {
+        if (_heldBack)
+        {
+            return;
+        }
+
+        _heldBack = true;
+        await TellNoticeAsync();
+
+        // Cleared Once The Sharer Let Go Of Their Mouse
+        while (IsYourTurn && State == ShareState.Live)
+        {
+            await Task.Delay(s_yourTurn);
+        }
+
+        _heldBack = false;
+        await TellNoticeAsync();
     }
 
     private void Ask()
@@ -547,38 +581,41 @@ public sealed class Sharing
         _peer = peer;
         _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Set(ShareState.Starting);
-        SharedScreen? shared;
+
+        // The Chosen Monitor, Captured While It Connects
+        var chosen = Chosen;
+        if (chosen.Width <= 0)
+        {
+            Say("Could not share your screen, try again", NoticeLevel.Error);
+            return;
+        }
+
+        Map(chosen);
+        bool offered;
         try
         {
-            shared = await _page!.InvokeAsync<SharedScreen?>(
+            offered = await _page!.InvokeAsync<bool>(
                 "letsControl.share",
                 stop,
                 self,
-                peer.IceServers
+                peer.IceServers,
+                chosen.Width & ~1,
+                chosen.Height & ~1
             );
         }
         catch (JSException exception)
         {
-            // The Page Could Not Capture Or Offer, A Code Follows
+            // The Page Could Not Offer, A Code Follows
             s_logger.Error(exception, "Failed To Share");
             Say("Could not share your screen, try again", NoticeLevel.Error);
             return;
         }
 
-        // They Left While A Screen Was Picked, Nothing Is Sent
-        if (_ended.Task.IsCompleted)
+        if (!offered)
         {
-            if (_ended.Task is not { IsCompletedSuccessfully: true, Result: "stopped" })
-            {
-                Say("They left before the session started", NoticeLevel.Warning);
-            }
-
-            return;
-        }
-
-        if (shared is null || !Map(shared))
-        {
-            Say("Nothing was shared", NoticeLevel.Info);
+            // No Encoder On This PC Takes The Screen's Size
+            s_logger.Error("Found No Video Encoder");
+            Say("This PC cannot send its screen, update its graphics driver", NoticeLevel.Error);
             return;
         }
 
@@ -614,6 +651,7 @@ public sealed class Sharing
         var (text, level) = reason switch
         {
             "stopped" => ("You stopped sharing", NoticeLevel.Info),
+            "capture" => ("Could not capture your screen, try again", NoticeLevel.Error),
             "unanswered" => ("Sharing stopped, nobody said to keep going", NoticeLevel.Info),
             "lost" => ("Lost the connection, check the internet on both PCs", NoticeLevel.Warning),
             _ => ("They disconnected", NoticeLevel.Info),
@@ -621,21 +659,12 @@ public sealed class Sharing
         Say(text, level);
     }
 
-    private bool Map(SharedScreen shared)
+    private void Map(ScreenBounds screen)
     {
-        // Chromium's Screen Found Among Windows' Monitors, Clicks Land There
-        var screen = ScreenMap.Find(shared.Id, shared.Width, shared.Height);
-        if (AppInfo.TestSwitch("LETSCONTROL_ONLY_SCREEN") is { } only && screen.Device != only)
-        {
-            // Tests On A Shared PC Never Draw On Another Screen
-            s_logger.Warn($"Refused To Share {screen.Device}");
-            return false;
-        }
-
+        // Capture And Clicks Land On This Monitor
         Screen = screen;
-        s_logger.Info($"Shared {shared.Id} At {shared.Width} x {shared.Height}, {Screen}");
+        s_logger.Info($"Shared Screen: {Screen}");
         Changed?.Invoke();
-        return true;
     }
 
     private async Task<ShareAnswer> AskAsync(CancellationToken stop)
@@ -719,6 +748,7 @@ public sealed class Sharing
             : _locked ? "locked"
             : !_onDefault ? "prompt"
             : AskingToKeep ? "asking"
+            : _heldBack ? "mouse"
             : null;
         if (notice != _notice)
         {
@@ -762,7 +792,7 @@ public sealed class Sharing
         try
         {
             s_logger.Info("Lost The Connection, Resuming");
-            await TellQuietlyAsync(old, new { kind = "resume" });
+            await old.TellQuietlyAsync(new { kind = "resume" });
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop);
             limit.CancelAfter(s_resumeLimit);
             await RejoinAsync(ended, limit.Token);
@@ -771,7 +801,7 @@ public sealed class Sharing
             while (
                 !ended.Task.IsCompleted
                 && !limit.IsCancellationRequested
-                && !await IsConnectedAsync()
+                && !await _page.IsConnectedAsync()
             )
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), limit.Token)
@@ -783,7 +813,7 @@ public sealed class Sharing
                 return;
             }
 
-            if (await IsConnectedAsync())
+            if (await _page.IsConnectedAsync())
             {
                 s_logger.Info("Resumed The Session");
                 return;
@@ -803,41 +833,13 @@ public sealed class Sharing
         }
     }
 
-    private async Task<bool> IsConnectedAsync()
-    {
-        try
-        {
-            return _page is not null && await _page.InvokeAsync<bool>("letsControl.connected");
-        }
-        catch (Exception exception)
-            when (exception is JSException or JSDisconnectedException or TaskCanceledException)
-        {
-            return false;
-        }
-    }
-
     private async Task SayGoodbyeAsync(string? reason)
     {
         // Over The Picture's Link And The Relay, Whichever Still Works
         await CallAsync("letsControl.stop", reason);
         if (_peer is { } peer)
         {
-            await TellQuietlyAsync(peer, new { kind = "bye", reason });
-        }
-    }
-
-    private static async Task TellQuietlyAsync(Peer peer, object message)
-    {
-        // The Link May Be Dead, Then Nothing Is Lost
-        try
-        {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await peer.SendAsync(message, limit.Token);
-        }
-        catch (Exception exception)
-            when (Peer.IsNetworkFailure(exception) || exception is ObjectDisposedException)
-        {
-            s_logger.Debug($"Failed To Tell Them, {exception.GetType().Name}");
+            await peer.TellQuietlyAsync(new { kind = "bye", reason });
         }
     }
 
@@ -915,7 +917,7 @@ public sealed class Sharing
 
             if (State != ShareState.Live)
             {
-                // A Picker Still Open Captures Nothing Once They Left
+                // Gone Before It Started, Nothing More Is Sent
                 ended.TrySetResult("left");
                 if (State == ShareState.Starting)
                 {
@@ -939,12 +941,15 @@ public sealed class Sharing
         ControlAllowed = false;
         AskingToKeep = false;
         Paused = false;
+        SoundShared = false;
         Reconnecting = false;
+        Screen = default;
         LiveSince = 0;
         _askedAt = 0;
         _notice = null;
         _onDefault = true;
         _partnerLeft = false;
+        _heldBack = false;
         Set(ShareState.Connecting);
     }
 
@@ -969,11 +974,11 @@ public sealed class Sharing
         Changed?.Invoke();
     }
 
-    private static TimeSpan CheckTime(TimeSpan normal)
+    private static TimeSpan TestTime(string name, TimeSpan normal)
     {
-        // Tests Shorten The Half Hour Check To Seconds
+        // Tests Shorten The Long Waits To Seconds
         return int.TryParse(
-            AppInfo.TestSwitch("LETSCONTROL_CHECK_SECONDS"),
+            AppInfo.TestSwitch(name),
             NumberStyles.None,
             CultureInfo.InvariantCulture,
             out var seconds

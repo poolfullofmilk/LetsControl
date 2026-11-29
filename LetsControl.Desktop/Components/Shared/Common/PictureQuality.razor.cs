@@ -20,8 +20,8 @@ public partial class PictureQuality : IDisposable
 
     protected override void OnInitialized()
     {
-        // Read Each Second, Only This Chip Renders Again
-        _clock = new Timer(_ => InvokeAsync(ReadAsync), null, 1000, 1000);
+        // Read Four Times A Second Over The Last Second
+        _clock = new Timer(_ => InvokeAsync(ReadAsync), null, 250, 250);
     }
 
     private async Task ReadAsync()

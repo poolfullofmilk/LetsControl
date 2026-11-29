@@ -34,7 +34,8 @@ public partial class TakeControl : IDisposable
 
     private async Task OnKeyDownAsync(KeyboardEventArgs key)
     {
-        if (key.Key == "Enter" && SessionCode.RoomOf(_code) is not null)
+        // Too Few Digits, Connect Says So Instead Of Nothing
+        if (key.Key == "Enter")
         {
             await ConnectAsync();
         }
@@ -55,6 +56,9 @@ public partial class TakeControl : IDisposable
         {
             await Controlling.TypeAsync(text);
         }
+
+        // Typed Or Not, The Keyboard Goes Back To Their Picture
+        await Controlling.FocusPictureAsync();
     }
 
     public void Dispose()

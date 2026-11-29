@@ -19,10 +19,10 @@ How a change is checked, the scripts that do it and the numbers to compare with.
 |---|---|
 | `LETSCONTROL_ROOT=<folder>` | Every folder under it (`AppData`, `LocalAppData`, `Documents`) and its own single instance signal, so copies run side by side and never touch an installed LetsControl |
 | `LETSCONTROL_DEBUG_PORT=<port>` | `--remote-debugging-port` for driving the page over the DevTools protocol |
-| `LETSCONTROL_SCREEN=<name>` | The picker entry to share without asking (`Screen 1`, `Screen 2`), for PCs with several monitors |
 | `LETSCONTROL_SHOW_BAR=1` | The bar and frame show in captures, the helper's picture included |
 | `LETSCONTROL_HIDE_WINDOW=1` | The main window stays out of captures (the demo's helper) |
 | `LETSCONTROL_CHECK_SECONDS=<seconds>` | The 30 minute keep sharing check, and the minute to answer it, both become this many seconds |
+| `LETSCONTROL_ASK_SECONDS=<seconds>` | The consent question's 2 minutes become this many seconds |
 | `LETSCONTROL_QUIET=1` | The window never takes focus: it opens and comes forward without activating, for tests on a PC someone is using |
 | `LETSCONTROL_ONLY_SCREEN=<device>` | Sharing any monitor but this one (`\\.\DISPLAY1`) stops before the bar or frame is drawn |
 
@@ -30,7 +30,7 @@ How a change is checked, the scripts that do it and the numbers to compare with.
 - `Tests/Read-Bar.ps1` prints the bar's texts and buttons with their centres and widths in screen pixels and each button's automation status (why it is lit), through UI Automation, so a test can read the bar and press its buttons with a real click even though no capture shows it. It reads only the window named `LetsControl`, or the one `-Title` names (`-Title "LetsControl Question"` for the question card); the frame and the helper's dot are `LetsControl Frame` and `LetsControl Pointer`. The bar's arrow reads `Move to the Corner` or `Move to the Middle`, its automation name.
 - `Tests/Catch-Typing.ps1` shows a topmost window with a text box at a given rectangle and prints, as UTF-8 JSON, its text, whether something tried to close it and how often it lost the foreground. The edge pass types into it only while it holds the foreground (`guard`): on 28 November 2026 a first version that failed to start let the helper's click land on the app beneath, and the test's text was typed into that app.
 - `Tests/Set-Resolution.ps1 -Device \\.\DISPLAY2 -Width 1080 -Height 1920` changes the named monitor's resolution without writing it to the registry, so a restart undoes it too; it refuses to run without `-Device`, since a default of `\\.\DISPLAY1` changed the owner's main monitor during a pass on the second one on 28 November 2026; `-Reset` puts every monitor back. The edge pass always resets, whatever happened.
-- On a PC with one monitor, `Start-Copies.ps1` shares `Entire screen` (Chromium's name for a lone monitor; `Screen 1` matches nothing there and the picker would wait) and puts both windows on it, as `-SameScreen` does. With `-Screen NoSuchScreen` the windows go on the first monitor.
+- `Start-Copies.ps1 -Screen "Screen N"` writes Windows' Nth display into the sharer's `settings.json` (`Screen`), so the app shares it without anyone choosing; `-Check` and `-Ask` set the two waiting switches. On a PC with one monitor both windows go on it, as `-SameScreen` does.
 - `Tests/Catch-Click.ps1` shows a borderless window that never takes focus at a given rectangle for some seconds and prints where it was clicked, so a test can put it under the bar and see the helper's click pass through without clicking anything else.
 - The sandboxes use the Azure relay by default. It allows 10 joins a minute per address, so leave a minute between full scenario runs.
 - Stop every copy, `node.exe` and stage Edge window a test started before ending a turn (`Stop-Process -Id`); other `node.exe` processes on the PC are not the test's.
@@ -69,83 +69,30 @@ The work laptop (i5-1335U, 32 GB, Iris Xe, Windows 11 Build 26300) has two scree
 
 ## The Edge Case Pass
 
-`node Tests/edges.mjs [folder] [first case] [last case]` (61 cases, about 55 minutes) builds nothing (build Debug first), starts its own local relay from `LetsControl.Relay\bin\Debug`, restarts the sandboxes as it needs on the shared screen (`-SameScreen`, `-Check 8` for the keep sharing cases) and prints a line per case; `SKIP=27,10` leaves cases out, `ROUNDS=50` makes case 26 a soak, `SCREEN="Screen 2"` runs it all on the second monitor (the owner's rule of 28 November 2026: `I don't want the windows open on top of my Netflix screen`, so while the owner uses the main monitor every test window, bar, frame and test box goes on the other one). A minute of it waiting out the join limit and two minutes for the unanswered question. It moves the real pointer, clicks the bar and holds Shift a moment, so the PC's owner sees their pointer jump now and then; cases 42 to 45 also type into their own text box, open Start, press Alt+F4 and change the resolution for a few seconds, so run those on a PC nobody is using. The cases:
+`node Tests/edges.mjs [folder] [first group] [last group]` (14 groups, 66 checks, about 8 minutes; the owner asked for 15 to 20 minutes of testing a round, which the pass, the scenario test and the measurements fill) builds nothing (build Debug first), starts its own local relay from `LetsControl.Relay\bin\Debug`, restarts the sandboxes only where a group needs it (`-SameScreen`, `-Check 8 -Ask 6` for the waiting groups) and prints a line per check with the seconds it took, a line per group and the total; `SKIP=7,12` leaves groups out, `ROUNDS=50` makes group 7 a soak, `RESOLUTION=1` runs group 13, `SCREEN="Screen 2"` runs it all on the second monitor (the owner's rule of 28 November 2026: `I don't want the windows open on top of my Netflix screen`, so while the owner uses the main monitor every test window, sandbox and click stays on the portrait one). It waits only where nothing can be observed and polls everything else; the relay's 10 joins a minute per address are counted, and only group 2 waits for them. Rewritten on 29 November 2026 from 61 cases and 55 minutes, the owner's word: `Do like 10 or 20 shorter ones from now on, maybe rewrite or do something so it's efficient`. The cursor alone no longer changes the picture, so the pass flashes a small window of its own (`Tests/Blink.ps1`, never focused, click-through) wherever it needs frames to flow.
 
-1. Relay down at start: the Offline panel, then Try Again brings a code.
-2. The helper with the relay down: `Could not reach the server, check your internet`.
-3. Relay restart while a code waits: a new code within about 10 s.
-4. Relay down during a session: frames keep coming, both stay live, Stop still reaches the helper.
-5. The helper cancels while the sharer is asked: the dialog closes with `They left before you answered`, a new code.
-6. The sharer leaves the page while a code waits: the old code finds nobody, coming back shows a new one.
-7. A code typed with spaces and dashes connects, and the used code clears from the field.
-8. Eight digits: Connect stays disabled and Enter does nothing.
-9. Three wrong codes in a row, each burning one, then the fourth code works.
-10. More than 10 joins a minute: `Too many tries, wait a minute and try again`.
-11. Nobody answers: after exactly 2 minutes the helper reads `They chose not to share their screen`.
-12. The keep sharing check, kept by a real click on the bar's lit Keep Sharing (automation status `Sharing stops in a minute`); the helper sees `asking` meanwhile.
-13. The check unanswered: sharing stops on both sides with `Sharing stopped, nobody said to keep going` and the bar goes.
-14. The bar's Allow Control, Take Back Control and Stop Sharing by real clicks, each followed on the helper.
-15. A key held while control is taken back is let go on the sharer.
-16. A key held while the helper leaves its window is let go.
-17. The helper's app killed during a session: the sharer ends once its connection fails, about 16 s later, with `Lost the connection, check the internet on both PCs`, and the bar goes.
-18. The sharer's app killed during a session: the helper ends the same way.
-19. The sharer's page crashed during a session: it reloads to a new code saying nothing, the bar goes, the helper reads `They stopped sharing` within about 4 s (read from its log).
-20. The helper's page crashed during a session: it reloads to its code field saying nothing, the sharer reads `They disconnected` within about 4 s.
-21. The sharer closes LetsControl during a session: the helper reads `They stopped sharing` within a second.
-22. The helper closes LetsControl during a session: the sharer reads `They disconnected` within a second.
-23. The sharer closes LetsControl while asked: `They closed LetsControl before answering`.
-24. A second start of the same copy only shows the first window, restored.
-25. The question brings a minimised window forward.
-26. Six sessions in a row, with the time each took to go live and the sharer's memory.
-27. Copy Code puts the 9 digits on the clipboard. What was copied before comes back through Windows' clipboard history (`Tests/Restore-Clipboard.ps1`), whatever its format, and the test's code leaves the history; with clipboard history off the case is skipped. Its first version put the text back through a command line, which broke on typographic quotes and left the code on the owner's clipboard.
-28. Paused: the helper's chip and blur, no frame leaves while the screen changes, the bar shows Resume, the helper's pointer does nothing, and neither forged messages from the helper's page nor a marked click on Resume unpause it; the page's switch resumes it and frames flow.
-29. Watching only, the helper's dot follows their pointer, centred on the right pixel, and the real pointer never moves.
-30. Ask for Control lights the bar's Allow Control (automation status `They are asking for control`), its button waits, and giving control clears it.
-31. Actual Size: one of their pixels per screen pixel, scrollable, the dot still landing right when scrolled, Fit to Window back.
-32. Type Text leaves the helper's page as sent, kept from the sharer so nothing is typed, and the picture chip reads `<width> × <height> · ...`.
-33. A click carrying the helper's marker on Stop Sharing does nothing.
-34. The helper's click on the bar passes through to a catcher window beneath, the bar solid while they only hover and after, its button not pressed.
-35. The sharer's own move holds the helper's pointer back, and a second later it lands.
-36. `WM_DISPLAYCHANGE` makes the sharer measure its screen again.
-37. Each reason the picture stopped shows over it: locked, a prompt, the check, then nothing.
-38. A join that never proves a code: a new code and the wrong code warning 30 s later, never the offline panel.
-39. A relay with `--Update:Latest=9.9`: both pages show the update panel.
-40. The sharer's network frozen 24 s (`NtSuspendProcess` on its WebView2 network service): the helper waits, the sharer logs `Lost The Picture's Link, Reconnecting` (its bar's dot amber), both resume, the sharer logs `Got The Picture's Link Back`, frames flow again, both still live.
-41. Shift held by the helper, then the helper's network frozen 9 s: the sharer lets go of Shift while the link is down, and the link heals.
-42. Type Text and keys into a real text box on the sharer's screen (`Catch-Typing.ps1`), clicked through the helper's picture: `Hello there, ünïcödé €`, a new line and a tab arrive whole, then X, Backspace and Y.
-43. Real keys on the helper's keyboard (`keybd_event` with scan codes): with the helper's window brought forward by a real click on its title bar and its picture focused, the Windows key, Alt+Tab, Alt+F4 and A leave the helper's page as `MetaLeft+ MetaLeft- AltLeft+ Tab+ Tab- AltLeft- AltLeft+ F4+ F4- AltLeft- KeyA+ KeyA-`, kept from the sharer, while the helper's window stays in front and open and no Start opens. Each key is pressed only while the helper's window holds the foreground. Until 28 November 2026 this case clicked the Keys menu into the test box.
-44. A real resolution change of the shared monitor alone during a session (`Set-Resolution.ps1 -Device` from the sharer's log, 1920 x 1080 or 1080 x 1920 in its own shape, and back): each time the sharer measures the screen again, the frame fits it exactly and two pointer spots land within 2 px.
-45. A real Alt+F4 in the helper's window during a session, once with its title bar focused and once its picture: the window stays and the session runs on. The WPF `PreviewKeyDown` guard sees the key even while focus is inside WebView2.
-46. Left, right and middle clicks and a double click through the helper's picture land on a catcher window (`Catch-Click.ps1 -All`) as those buttons, at its centre within 2 px.
-47. A press, five moves and a release through the picture select text in the test box: drags work.
-48. Text and keys forged from the helper's page while paused, then while only watching, never reach the box; once control is back, typed text does.
-49. A forged text of 2500 characters types exactly 2000 (`InputInjector.MostText`).
-50. Two network drops in one session, the sharer's then the helper's: both resume, each side logging two resumes.
-51. The sharer closes LetsControl while the picture's link is frozen: the helper reads `They stopped sharing` within a second, through the goodbye sent over the relay.
-52. Neither page can be left during a session: the sharer's Take Control link does nothing, the helper has no links.
-53. Control switched ten times in a second: the helper's chip, the bar and the switch agree.
-54. The helper's window minimised and restored: the session stays live and frames flow again.
-55. Connect pressed twice at once joins once: no `Nobody is waiting`, no burnt code.
-56. Enter in the code field and Connect at once: the same.
-57. The question card shows while the sharer is asked and its window is not in front, goes once answered, and asked again its Open (a real click, only once the card is under the pointer) brings the sharer's window to the foreground with the question still up.
-58. The bar's arrow: a marked click does nothing, a real click puts the bar in the screen's top left corner, saved, the next session starts there, and the arrow brings it back to the middle.
-59. Control taken back while the helper's network is frozen 9 s reaches the helper once the link heals: its chip reads `View Only`.
-60. Nothing moves while texts change: for 75 s, through View Only, In Control, paused, asked and a frozen network, with the time passing 10 s, a minute and 1m10s, the bar window, every bar button, the bar's mode chip, the helper's title, mode chip and buttons and the app bar's buttons hold their place each second; only the chips whose own text changes may move their own edge.
-61. The bar rises over a window brought to the front: a topmost test box over the bar is clicked three times at different moments, and 200 ms after each the bar's Stop Sharing is on top again (`WindowFromPoint`).
+1. Relay down and back: the Offline panel at start and Try Again; the helper with the relay down; a relay restart while waiting gives a new code; a relay restart during a session keeps it.
+2. Codes without a session: dashes and spaces; too few digits and Enter (says so); three wrong codes, then the right one; Connect twice joins once; Enter and Connect at once join once; the helper cancels while asked; the sharer leaves the page while waiting; a silent join gives a new code and never the Offline panel; the code copied (with clipboard history on).
+3. One View Only session: the dot lands and the real pointer stays still; Ask for Control lights the bar; Type Text leaves the page as sent; Actual Size scrolls and the dot still lands; the notices over the picture; neither page can be left; the helper's window minimised and back; a display change measures the screen again.
+4. One Allow Control session with one text box: typed text and keys reach it; every mouse button and a double click; a drag selects text; paused, nothing leaves and nothing they send unpauses it; nothing forged lands while paused or only watching; typed text stops at 2000 characters; held keys let go when control is taken back and when the picture loses focus; your own mouse comes first; their click never presses the bar; the bar lets their click through; control switched ten times; the box stayed open.
+5. The bar: Allow and Take Back by real clicks; nothing moves while texts change (25 s, a 6 s freeze in it); the bar rises over a window brought to the front; the arrow ignores their marked click and moves it to the corner, kept for the next session, then back.
+6. Windows and keys: a second start shows the first window; the question brings a minimised window forward; the question card and its Open; Alt+F4 keeps the helper open; every key on the helper's keyboard goes over.
+7. Sessions in a row: three, each timed, the sharer's memory before and after.
+8. The screen, the cursor, the sound and the mouse: the Screen select names the shared monitor; the picture's frame rate follows the monitor; their cursor comes apart from the picture; a title button gives the keyboard back to the picture; their sound flows once shared and Mute shows; the sharer's own mouse shows `Waiting for Their Mouse`; paused, no cursor and no sound.
+9. The network: Shift held and the helper frozen 9 s, let go; control switched during the freeze reaches the helper once healed; the sharer frozen 20 s, lost, the bar's dot amber, back, frames flowing; closing LetsControl while the picture is down says so at once.
+10. Crashes and closes: the sharer's page crashes, the helper's page crashes, the helper's app killed.
+11. Keep sharing and nobody answers (`-Check 8 -Ask 6`): nobody answers the question; keep sharing asked and kept; then left unanswered; the sharer closes LetsControl while asked.
+12. An outdated copy is told to update (the relay started with `--Update:Latest=9.9`).
+13. A real resolution change moves clicks and the frame (`RESOLUTION=1` only, it flickers the monitor).
+14. The sharer closes LetsControl during a session, then too many tries, last, so nothing waits out the minute after.
 
-- Cases 42 to 49 type, click and press for real: they act only while the test's own window is under the pointer or in front (`guard`, `windowAt`). Cases 43 and 47 to 49 follow on from the case before and run after it.
-
-- 28 November 2026 on the gaming PC, one monitor attached and switched off: 41 of 41 on the round 3 build (every session live 1.6 to 2.2 s after Connect, the sharer's memory 169 MB to 235 MB over six, the clipboard case included); then 55 of 56 on the next build, case 20 expecting the old 16 s `Lost the connection` where the sharer now hears `They disconnected` at once; 17 to 22 again after the sharer's page also said goodbye, all passing.
-- 28 November 2026, the soak (`ROUNDS=50`, case 26): 50 sessions, each live 2.5 to 2.9 s after Connect, the sharer's memory 167 MB after the first and 254 MB after the fiftieth, about where six sessions leave it, so nothing builds up.
-- 26 November 2026, the final build of round 2: 27 of 27, every session live 1.3 to 1.7 s after Connect, the sharer's memory 197 MB to 255 MB over six sessions.
+- 29 November 2026, round 11: 66 of 66 in 441 s on the third run; 64 of 66 on the second, both left fixed and passing on their own (a Connect pressed before Blazor enabled it, the drawn cursor not hidden on a pause until the next move); the first run found two real faults the old pass could not see, since they came with this round: the sharer's minimised page delayed its timers by a second (moves held back 4 ms lagged, and a sharpening timer slept), and a helper that skipped to a whole frame while minimised waited for good when its one ask was refused. The second run took 463 s.
 
 ## By Hand
 
-- Chromium's picker (`Start-Copies.ps1 -Screen NoSuchScreen` makes it appear on a PC with several monitors; pressed with real clicks through `Tests/Demo/Move-Pointer.ps1`, positions read from a screen grab): the helper still waiting after 40 s with no message; Screen 2 picked after 85 s and live at once; Cancel gives the sharer `Nothing was shared` and a new code and the helper `They stopped before the session started`; a window picked gives `Pick a whole screen so they can help you` and the picker again on Entire Screen.
 - The whole WebView2 browser killed (the `msedgewebview2.exe` of a sandbox without `--type`): while waiting, a new page with a new code within seconds; during a session on either side, that side starts over saying nothing and the other reads `They stopped sharing` or `They disconnected` 0.8 s later (28 November 2026; before the goodbye also went over the relay it was `Lost the connection` about 16 s later).
-- The helper leaving while the sharer's picker is open (`-Screen NoSuchScreen`, the helper's Disconnect, then the screen picked by real clicks): nothing is offered, the sharer reads `They left before the session started` and gets a new code (28 November 2026). `ScreenCaptureStarting` fires as the picker opens, before the pick, so it is the page's `stopping` that refuses the capture here; `MayCapture` refuses a capture asked after the helper left.
 - Every state at four page sizes (1920 x 1009, 1600 x 845, 1264 x 680 and 944 x 561, through `Emulation.setDeviceMetricsOverride`): the code, the empty and typed field, the menu, About, the question, waiting, live view only and in control on both sides, paused, the Keys menu, Type Text, Actual Size, each reason the picture stopped, and the end, each measured for sideways scrolling, clipped labels and anything past the window. None on 26 and 28 November 2026; on 28 November the pictures showed Actual Size centring an oversized picture past its left edge, out of scrolling's reach, now fixed (`place-content: safe center`) and checked by case 31. The bar was grabbed with `-ShowBar` in View Only, asked, In Control and paused.
-- Left for the owner after 28 November 2026: the lock screen and a UAC prompt during a session (nobody at the PC can unlock it or answer the prompt), Switch Screen (the portrait monitor was not attached), and a touch tap on the bar (no touchscreen).
+- Left for the owner after 28 November 2026: the lock screen and a UAC prompt during a session (nobody at the PC can unlock it or answer the prompt), the Screen select moving a live session to another monitor (the sandboxes are kept to one monitor by `LETSCONTROL_ONLY_SCREEN`, so its list holds one), and a touch tap on the bar (no touchscreen).
 
 ## Two Networks
 
@@ -159,8 +106,26 @@ The work laptop (i5-1335U, 32 GB, Iris Xe, Windows 11 Build 26300) has two scree
 ## Picture Fidelity
 
 - How sharp and how smooth the picture really is, measured with throwaway scripts (28 November 2026): a WinForms window of small coloured text and thin lines on the shared monitor, still or scrolling a pixel per paint (`Refresh` in a loop, so it changes every frame at 165 Hz); the real screen with `CopyFromScreen` as raw BGRA; the helper's decoded frame drawn from its `<video>` into a canvas and read as raw RGBA through `FileReader`; the captured frame through `ImageCapture.grabFrame` on the sharer, with `getDisplayMedia` wrapped over DevTools to keep the track; both compared in Y, Cb and Cr PSNR over the still part of the screen. Frames counted at capture (`MediaStreamTrack.stats`), encoding and decoding over the same seconds, the quantiser from `qpSum` over `framesEncoded`, CPU from the sharer's processes. Sender settings were patched into the page over DevTools (`setParameters`, `setCodecPreferences` on both sides, the answer's `fmtp`) and every trial started fresh copies, so no patched page outlived it.
-- The numbers are in `Docs/Session.md`, Picture Fidelity. The helper's window was kept out of captures (`LETSCONTROL_HIDE_WINDOW=1` on both copies), so the picture never showed itself.
+- The numbers are in `Docs/Classic.md`, Measured. The helper's window was kept out of captures (`LETSCONTROL_HIDE_WINDOW=1` on both copies), so the picture never showed itself.
+- Other encoders without a session: the grab sent into a page as raw RGBA over DevTools, drawn into an `OffscreenCanvas` (still, scrolled a pixel a frame, or a panning photo with text) or wrapped straight as an `RGBX` `VideoFrame`, encoded with `VideoEncoder` paced at 60, decoded with `VideoDecoder` and compared in Y, Cb and Cr; a decoder handed frames it never gets back stalls, so close every frame but the last. A limited range decode reads as lost brightness, so check the fitted Y as well.
+- Slow links without a slow network: the sender capped with `setParameters` (`maxBitrate` 3, 1.5 or 0.6 Mbps) makes the encoder's `targetBitrate` and quantiser behave as under congestion; a panning photo for video-like content is an InPrivate Edge app window over the shared area, placed with `SetWindowPos`, since Edge's own window position is in its scale. The `Slow Network` chip: squeezed to 3 Mbps mid session it showed after 3 to 5 s, freed to 60 Mbps it went within 5 s, and a still screen never showed it.
 - Compare the encoder only on a still part of the screen: anything that changes between the grab of the real screen and the helper's frame (a streaming chat, a clock) reads as loss.
+
+## Measuring The Picture
+
+- Classic Sharing was compared the same way while it existed (28 November 2026, a `ClassicSharing` setting since removed); its numbers are in `Docs/Classic.md`.
+
+- Each run starts fresh copies, an InPrivate Edge app window over the shared monitor placed with `SetWindowPos` (its client area at the monitor's corner), drawing scrolling text, a panning photo, a video at 60 changes a second, a game (a fast pan and zoom with 60 spinning shapes every frame) or a still page with typing, plus a time code: a red marker and 32 bits of `Date.now()` in 16 px squares, redrawn every frame.
+- The helper finds the marker once, then reads the time off every frame it shows (`requestVideoFrameCallback`), so the delay is the stage's paint to the helper's frame on one clock. Frames a second come from the picture chip, bitrate from `stats()`, CPU from each copy's app and WebView2 processes, sharpness from the still page against `CopyFromScreen`.
+- A slow link: WebRTC's encoder capped with `setParameters` and the `picture` channel's `send` wrapped in a token bucket at the same rate, its `bufferedAmount` counting what waits; the bucket must hold at least one 64 KB piece or nothing ever passes. Packet loss cannot be made on this PC without admin rights.
+- A freeze: the sharer's network service suspended with `NtSuspendProcess` for 1.5 s half way through a run, as edge case 40 does for 24 s.
+- Each run reports every second on its own: frames shown, the delay, the bitrate, the quantizer, the bitrate target and the time in line, since an average hides the dips that matter.
+- A forced fallback: `VideoEncoder.isConfigSupported` wrapped in the sharer's page before sharing to refuse the GPU's AV1 (then H.264 is chosen) or every GPU encoder (AV1 in software).
+- Pointer delay under load: Allow Control, the game stage, the helper's page moved over the picture 30 times with `Input.dispatchMouseEvent`, a small watcher printing `GetCursorPos` with Unix milliseconds, each move timed until the cursor lands within 4 px.
+- Where the delay goes: temporary time stamps in the slot header (Windows' present time from `SystemRelativeTime`, after the copy, into the page), the frame header (encoded) and the helper (arrived, decoded), all on Unix milliseconds of one PC; removed afterwards.
+- Startup: the picker, `grabFrame`, `isConfigSupported` and the offer wrapped in the sharer's page, timed from the answer to the helper's `data-ready`. Measure on a freshly started PC too: the graphics driver's device creation slows with thousands of test sessions.
+- A soak: the game stage for 600 s, every second's frames and delay, memory read with `Memory.ps1` (private bytes of each copy's app and WebView2 processes) at the start and near the end.
+- A Debug build converts on the CPU two and a half times slower than Release, so compare CPU only with the GPU's conversion working (`Converted On The CPU` in the log says it is not).
 
 ## Input Latency
 

@@ -14,9 +14,14 @@
         <!-- Primary And Secondary Text, White At 85% And 60% -->
         <SolidColorBrush x:Key="TextPrimary" Color="#D9FFFFFF" />
         <SolidColorBrush x:Key="TextSecondary" Color="#99FFFFFF" />
+        <!-- Faint Lines At 35%, Dark Text On Light Blue -->
+        <SolidColorBrush x:Key="TextFaint" Color="#59FFFFFF" />
+        <SolidColorBrush x:Key="ChromeSurface" Color="#141414" />
+        <!-- The App's Panels, The Pill Of The Bar And Card -->
+        <SolidColorBrush x:Key="RaisedSurface" Color="#2A2A2A" />
         <!-- The Overlays' Pill, A Panel Of The App -->
         <Style x:Key="OverlayPill" TargetType="Border">
-            <Setter Property="Background" Value="#2A2A2A" />
+            <Setter Property="Background" Value="{StaticResource RaisedSurface}" />
             <Setter Property="CornerRadius" Value="20" />
             <Setter Property="Effect">
                 <Setter.Value>
@@ -70,7 +75,7 @@
         </Style>
         <!-- Lit While It Waits For The Sharer's Answer -->
         <Style x:Key="LitButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
-            <Setter Property="Foreground" Value="#141414" />
+            <Setter Property="Foreground" Value="{StaticResource ChromeSurface}" />
             <Setter Property="Background" Value="{StaticResource AccentLight}" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">

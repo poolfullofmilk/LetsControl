@@ -1,38 +1,29 @@
 // One Peer Connection, Sharing This Screen Or Showing Another
 (() => {
+    const picture = window.letsControlPicture;
     let app = null;
     let connection = null;
     let channel = null;
     let pointer = null;
-    let stream = null;
-    let track = null;
-    let sender = null;
+    let sending = null;
+    let receiving = null;
     let ended = true;
-    let stopping = false;
     let control = false;
     let paused = false;
     let notice = null;
     let lost = false;
+    let slow = false;
     let actual = false;
+    let presented = false;
     let signals = Promise.resolve();
     let detachInput = () => {};
     let pressKey = () => {};
     let sent = 0;
     let newest = 0;
     let counted = null;
-
-    // Sharpest For Screens First, The Helper's Answer Decides
-    const codecOrder = ["video/AV1", "video/VP9", "video/H264", "video/VP8"];
-    const prefer = (transceiver, codecs) =>
-        transceiver.setCodecPreferences(codecOrder.flatMap((type) => codecs.filter((codec) => codec.mimeType === type)).concat(codecs.filter((codec) => !codecOrder.includes(codec.mimeType))));
-
-    // Busy Text Stays Sharp: 30 Mbps Most, 10 To Start
-    const mostBitrate = 30_000_000;
-    const startBitrate = 10_000_000;
-    const quickStart = (description) =>
-        track && description.type === "answer"
-            ? { type: description.type, sdp: description.sdp.replace(/^(a=fmtp:\d+ (?!apt=)[^\r\n]*)/gm, `$1;x-google-start-bitrate=${startBitrate / 1000};x-google-max-bitrate=${mostBitrate / 1000}`) }
-            : description;
+    let watch = null;
+    let below = 0;
+    let above = 0;
 
     const tell = (method, ...values) => app?.invokeMethodAsync(method, ...values).catch(() => {});
     const signal = (message) => tell("OnSignal", JSON.stringify(message));
@@ -47,7 +38,16 @@
             return null;
         }
     };
-    const notices = ["locked", "prompt", "asking"];
+    const notices = ["locked", "prompt", "asking", "mouse"];
+    const status = () => say({ kind: "status", paused, notice, slow, sound });
+
+    // Their Speakers' Sound, Off Until The Sharer Turns It On
+    let sound = false;
+    let soundWriter = null;
+    let soundTime = 0;
+    let speaker = null;
+    let muted = false;
+    let held = false;
 
     // The Helper's Chip: A Dropped Link, A Pause, Or Why
     const show = () => {
@@ -57,6 +57,10 @@
         const state = lost ? "lost" : paused ? "paused" : notice;
         if (state) box.dataset.notice = state;
         else delete box.dataset.notice;
+        drawCursor();
+
+        // Paused Or Reconnecting, Their Own Keys Stay Theirs
+        if (receiving && held !== (paused || lost)) tell("OnHeld", (held = paused || lost));
     };
 
     // One Of Their Pixels Per Screen Pixel, Or Fitted
@@ -65,34 +69,51 @@
         if (!video) return;
         video.parentElement.toggleAttribute("data-actual", actual);
         video.style.width = actual && video.videoWidth ? `${video.videoWidth / devicePixelRatio}px` : "";
+        drawCursor();
     };
     addEventListener("resize", fit);
 
     const end = (reason) => {
         if (ended) return;
         ended = true;
+        clearInterval(watch);
         detachInput();
-        stream?.getTracks().forEach((each) => each.stop());
-        track?.stop();
+        sending?.close();
+        soundWriter?.close().catch(() => {});
+        speaker?.pause();
+        [soundWriter, speaker, sound] = [null, null, false];
+        receiving?.close();
         channel?.close();
         pointer?.close();
         connection?.close();
         const video = document.getElementById("remote-screen");
         if (video) video.srcObject = null;
-        [connection, channel, pointer, stream, track, sender] = [null, null, null, null, null, null];
-        [paused, notice, lost] = [false, null, false];
+        [connection, channel, pointer, sending, receiving, watch] = [null, null, null, null, null, null];
+        [paused, notice, lost, slow] = [false, null, false, false];
         tell("OnEnded", reason);
     };
 
+    // Opus In Stereo At 128 Kbps, For A Video's Sound
+    const stereo = (sdp) => {
+        const opus = /a=rtpmap:(\d+) opus\/48000\/2/.exec(sdp)?.[1];
+        return opus ? sdp.replace(new RegExp(`a=fmtp:${opus} ([^\r\n]*)`), `a=fmtp:${opus} $1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000`) : sdp;
+    };
+    const describe = async () => {
+        const description = connection.signalingState === "have-remote-offer" ? await connection.createAnswer() : await connection.createOffer();
+        await connection.setLocalDescription({ type: description.type, sdp: stereo(description.sdp) });
+    };
+
     const open = (dotnet, ice) => {
-        [app, ended, control, paused, notice, lost, signals, sent, newest, counted] = [dotnet, false, false, false, null, false, Promise.resolve(), 0, 0, null];
+        [app, ended, control, paused, notice, lost, slow, held, presented, signals, sent, newest, counted, below, above] = [dotnet, false, false, false, null, false, false, false, false, Promise.resolve(), 0, 0, null, 0, 0];
+        [cursor, cursorNewest, soundTime, muted] = [{ shown: false }, 0, 0, false];
+        delivered.clear();
         connection = new RTCPeerConnection({ iceServers: JSON.parse(ice), bundlePolicy: "max-bundle" });
         connection.onicecandidate = ({ candidate }) => candidate && signal({ candidate: candidate.toJSON() });
         connection.onconnectionstatechange = () => {
             const state = connection?.connectionState;
             if (state === "connected") tell("OnConnected");
             // Quiet Links Let Go Of Keys, Failed Ones Resume
-            if (state === "disconnected" && track) tell("OnDropped");
+            if (state === "disconnected" && sending) tell("OnDropped");
             if (state === "failed") tell("OnFailed");
             if (state === "closed") end("lost");
             lost = state === "disconnected" || state === "failed";
@@ -100,58 +121,107 @@
         };
     };
 
-    // A Window Picked Asks Again, Three Times At Most
-    const capture = async () => {
-        for (let attempt = 0; attempt < 3; attempt++) {
-            let picked;
-            try {
-                // Asked For 120, Capture Holds A Steady 60, Its Ceiling
-                const captured = await navigator.mediaDevices.getDisplayMedia({
-                    video: { displaySurface: "monitor", frameRate: 120 },
-                    audio: false,
-                    selfBrowserSurface: "exclude",
-                    surfaceSwitching: "exclude",
-                    monitorTypeSurfaces: "include",
-                });
-                picked = captured.getVideoTracks()[0];
-            } catch {
-                return null;
-            }
-
-            // Windows Move Under The Pointer, So Only Whole Screens
-            if (picked.getSettings().displaySurface === "monitor") {
-                picked.contentHint = "detail";
-                return picked;
-            }
-
-            picked.stop();
-            tell("OnWindowPicked");
-        }
-
-        return null;
+    // Three Slow Seconds Show, Three Fine Ones Clear It
+    const watchLink = () => {
+        // A Lost Link Is Not A Slow One
+        if (paused || lost || !sending) return;
+        const pressed = sending.pressed();
+        below = pressed ? below + 1 : 0;
+        above = pressed ? 0 : above + 1;
+        if (slow ? above < 3 : below < 3) return;
+        slow = !slow;
+        status();
     };
 
-    // Settings May Report Every Screen's Largest Sides, Frames Never
-    const sizeOf = async (shared) => {
-        const settings = shared.getSettings();
-        const late = new Promise((resolve) => setTimeout(resolve, 1000, null));
-        const frame = await Promise.race([new ImageCapture(shared).grabFrame().catch(() => null), late]);
-        const size = frame ? { width: frame.width, height: frame.height } : { width: settings.width, height: settings.height };
-        frame?.close();
-        return { id: shared.label, ...size };
-    };
+    // Their Input To The App As A Plain Message
+    const forward = (data) => window.chrome?.webview?.postMessage(`input:${data}`);
+    let windowStart = 0;
+    let windowCount = 0;
+    let movesStart = 0;
+    let movesCount = 0;
+    let refreshedAt = 0;
 
-    // A Late Move Never Undoes A Newer One Or Click
+    // No Late Move Undoes A Newer One, No Flood Lands
     const receive = ({ data }) => {
         const message = parse(data);
         if (!message) return;
         if (message.kind === "bye") return void end("bye");
+        const now = performance.now();
+        if (message.kind === "refresh") {
+            if (now - refreshedAt < 1000) return;
+            refreshedAt = now;
+            return void sending?.refresh();
+        }
         if (Number.isFinite(message.n)) {
             if ((message.kind === "move" || message.kind === "point") && message.n < newest) return;
             newest = Math.max(newest, message.n);
         }
 
-        tell("OnInput", data);
+        // Moves At Most 500 A Second, Hidden Pages Delay Timers
+        if (message.kind === "move" || message.kind === "point") {
+            if (now - movesStart > 1000) [movesStart, movesCount] = [now, 0];
+            if (++movesCount <= 500) forward(data);
+            return;
+        }
+
+        // Everything Else At Most 200 A Second
+        if (now - windowStart > 1000) [windowStart, windowCount] = [now, 0];
+        if (++windowCount <= 200) forward(data);
+    };
+
+    // Their Cursor, Sent Apart From The Picture, Drawn Here
+    const shapes = new Map();
+    const delivered = new Set();
+    let cursor = { shown: false };
+    let cursorSent = 0;
+    let cursorNewest = 0;
+    let ownMovedAt = 0;
+    const drawCursor = () => {
+        const video = document.getElementById("remote-screen");
+        const image = document.querySelector(".remote-cursor");
+        if (!video || !image) return;
+        const box = video.parentElement;
+        const shape = shapes.get(cursor.shape);
+        // In Control Their Own Moving Pointer Is The Cursor
+        const own = control && performance.now() - ownMovedAt < 300;
+        box.style.cursor = control && shape ? `url(${shape.url}) ${shape.x} ${shape.y}, default` : "";
+        if (!cursor.shown || !shape || !video.videoWidth || own || paused || lost) return void (image.hidden = true);
+        const bounds = video.getBoundingClientRect();
+        const ratio = video.videoWidth / video.videoHeight;
+        const [width, height] = bounds.width / bounds.height > ratio ? [bounds.height * ratio, bounds.height] : [bounds.width, bounds.width / ratio];
+        const outer = box.getBoundingClientRect();
+        const scale = width / video.videoWidth;
+        const left = bounds.left + (bounds.width - width) / 2 - outer.left + box.scrollLeft;
+        const top = bounds.top + (bounds.height - height) / 2 - outer.top + box.scrollTop;
+        if (image.getAttribute("src") !== shape.url) image.src = shape.url;
+        image.style.width = `${shape.width * scale}px`;
+        image.style.left = `${left + cursor.x * width - shape.x * scale}px`;
+        image.style.top = `${top + cursor.y * height - shape.y * scale}px`;
+        image.hidden = false;
+    };
+    const hearCursor = (message) => {
+        if (message?.kind === "shape" && typeof message.url === "string" && message.url.startsWith("data:image/png;base64,")) {
+            shapes.set(message.id, message);
+            return void drawCursor();
+        }
+        if (message?.kind !== "cursor" || !(message.n > cursorNewest)) return;
+        cursorNewest = message.n;
+        cursor = { x: Number(message.x) || 0, y: Number(message.y) || 0, shape: message.shape, shown: message.shown === true };
+        drawCursor();
+    };
+
+    // The Page Draws Its Video A Moment Later, So Wait
+    const present = (shown) => {
+        const video = document.getElementById("remote-screen");
+        if (ended) return;
+        if (!video) return void requestAnimationFrame(() => present(shown));
+        if (presented) return void (video.srcObject = shown);
+        presented = true;
+        video.addEventListener("loadeddata", () => video.toggleAttribute("data-ready", true), { once: true });
+        video.addEventListener("resize", fit);
+        video.srcObject = shown;
+        attachInput(video);
+        show();
     };
 
     // The Helper's Pointer And Keys, Sent Only When Allowed
@@ -198,6 +268,9 @@
         const listeners = {
             pointermove: (event) => {
                 if (onScrollbar(event)) return;
+                ownMovedAt = performance.now();
+                drawCursor();
+                setTimeout(drawCursor, 320);
                 moved = place(event);
                 frame ||= requestAnimationFrame(flush);
             },
@@ -249,85 +322,97 @@
         };
     };
 
+    // Sharer: The App's Frames Arrive As Plain Messages
+    window.chrome?.webview?.addEventListener("message", ({ data }) => {
+        if (typeof data !== "string") return;
+        if (data.startsWith("sound:")) {
+            if (!sending || paused || !sound || !soundWriter) return;
+            const [, rate, encoded] = data.split(":");
+            const samples = new Float32Array(Uint8Array.fromBase64(encoded).buffer);
+            const frames = samples.length / 2;
+            const heard = new AudioData({ format: "f32", sampleRate: Number(rate), numberOfChannels: 2, numberOfFrames: frames, timestamp: soundTime, data: samples });
+            soundTime += (frames * 1_000_000) / Number(rate);
+            soundWriter.write(heard).catch(() => heard.close());
+            return;
+        }
+        if (data === "still") return void (paused || sending?.still());
+        if (data.startsWith("frame:")) {
+            const [, index, rate] = data.split(":").map(Number);
+            return void sending?.frame(index, rate, paused);
+        }
+
+        // Sharer: Each Shape Once, Before The First Move Wearing It
+        if (data.startsWith("shape:")) {
+            const shape = parse(data.slice(6));
+            if (shape) shapes.set(shape.id, { kind: "shape", ...shape });
+            return;
+        }
+        if (!data.startsWith("cursor:") || !sending || paused) return;
+        const moved = parse(data.slice(7));
+        if (!moved) return;
+        if (moved.shown && shapes.has(moved.shape) && !delivered.has(moved.shape) && channel?.readyState === "open") {
+            say(shapes.get(moved.shape));
+            delivered.add(moved.shape);
+        }
+        move({ kind: "cursor", ...moved, n: ++cursorSent });
+    });
+
     window.letsControl = {
-        // Sharer: A Whole Screen, Offered To The Helper Once Allowed
-        share: async (dotnet, ice) => {
-            [app, stopping] = [dotnet, false];
-            const picked = await capture();
-            // Gone While The Picker Was Open, Nothing Leaves
-            if (!picked || stopping) {
-                picked?.stop();
-                return null;
+        // Sharer: The App Captures, The Page Offers It Once Allowed
+        share: async (dotnet, ice, width, height) => {
+            open(dotnet, ice);
+            sending = await picture.send(connection, width, height, () => tell("OnPictureLost"));
+            if (!sending) {
+                end("stopped");
+                return false;
             }
 
-            open(dotnet, ice);
-            track = picked;
-            stream = new MediaStream([track]);
-            track.onended = () => end("stopped");
-            const transceiver = connection.addTransceiver(track, { direction: "sendonly", streams: [stream] });
-            sender = transceiver.sender;
-            prefer(transceiver, RTCRtpSender.getCapabilities("video").codecs);
+            sending.channel.onclose = () => end("closed");
+            // A Sound Track Rides Along, Silent Until Turned On
+            const generator = new MediaStreamTrackGenerator({ kind: "audio" });
+            soundWriter = generator.writable.getWriter();
+            connection.addTransceiver(generator, { direction: "sendonly" });
             channel = connection.createDataChannel("input");
             pointer = connection.createDataChannel("pointer", { ordered: false, maxRetransmits: 0 });
             channel.onmessage = receive;
             pointer.onmessage = receive;
             channel.onclose = () => end("closed");
-            await connection.setLocalDescription();
+            await describe();
             signal({ description: connection.localDescription.toJSON() });
-
-            // Text Stays Sharp, A Busy Link Lowers The Frame Rate
-            const parameters = sender.getParameters();
-            parameters.degradationPreference = "maintain-resolution";
-            // A Cap Of 60 Drops Frames, Capture Stops There Anyway
-            for (const encoding of parameters.encodings) Object.assign(encoding, { maxBitrate: mostBitrate, maxFramerate: 120 });
-            await sender.setParameters(parameters).catch(() => {});
-            return sizeOf(track);
+            watch = setInterval(watchLink, 1000);
+            return true;
         },
 
-        // Sharer: Another Screen Through The Picker, Old One Until Then
-        switchScreen: async () => {
-            const picked = await capture();
-            if (!picked || !track) {
-                picked?.stop();
-                return null;
-            }
-
-            const old = track;
-            old.onended = null;
-            track = picked;
-            track.onended = () => end("stopped");
-            // Paused Stays Paused, The New Screen Waits Unsent
-            if (!paused) await sender.replaceTrack(track);
-            old.stop();
-            return sizeOf(track);
-        },
-
-        // Sharer: The Shared Screen's Size Now, After Windows Changed It
-        size: () => (track ? sizeOf(track) : null),
-
-        // Sharer: No Frame Leaves Once Paused, The Last One Stays
-        setPaused: async (value) => {
+        // Sharer: Paused Encodes Nothing, The Last Frame Stays
+        setPaused: (value) => {
             paused = value;
-            try {
-                await sender?.replaceTrack(value ? null : track);
-            } catch {
-                return void end("stopped");
-            }
+            sending?.hold(value);
+            status();
+        },
 
-            say({ kind: "status", paused, notice });
+        // Sharer: Sound On Or Off, Said To The Helper
+        setSound: (value) => {
+            sound = value;
+            status();
+        },
+
+        // Helper: Their Sound Muted Or Heard
+        muteSound: (value) => {
+            muted = value;
+            if (speaker) speaker.muted = value;
         },
 
         // Sharer: Why The Picture Froze, Prompt, Lock Screen Or Check
         setNotice: (value) => {
             notice = value;
-            say({ kind: "status", paused, notice });
+            status();
         },
 
         // Sharer: A Fresh Path After The Network Changed
         restart: async () => {
             try {
                 connection?.restartIce();
-                await connection?.setLocalDescription();
+                if (connection) await describe();
                 if (connection) signal({ description: connection.localDescription.toJSON() });
             } catch {
                 // The Next Failure Tries Again
@@ -341,30 +426,37 @@
         view: (dotnet, ice, allowed) => {
             open(dotnet, ice);
             control = allowed;
-            connection.ontrack = ({ streams, track: received }) => {
-                // The Page Draws Its Video A Moment Later, So Wait
-                const attach = () => {
-                    const video = document.getElementById("remote-screen");
-                    if (ended) return;
-                    if (!video) return void requestAnimationFrame(attach);
-                    video.addEventListener("loadeddata", () => video.toggleAttribute("data-ready", true), { once: true });
-                    video.addEventListener("resize", fit);
-                    video.srcObject = streams[0] ?? new MediaStream([received]);
-                    attachInput(video);
-                    show();
-                };
-                attach();
+            // Their Sound Plays Here, Muted At A Press
+            connection.ontrack = ({ track }) => {
+                if (track.kind !== "audio") return;
+                speaker = new Audio();
+                speaker.srcObject = new MediaStream([track]);
+                speaker.muted = muted;
+                speaker.play().catch(() => {});
             };
             connection.ondatachannel = ({ channel: opened }) => {
-                if (opened.label === "pointer") return void (pointer = opened);
+                if (opened.label === "pointer") {
+                    pointer = opened;
+                    pointer.onmessage = ({ data }) => hearCursor(parse(data));
+                    return;
+                }
+                if (opened.label === "picture") {
+                    receiving = picture.receive(opened, present, () => say({ kind: "refresh" }));
+                    opened.onclose = () => end("closed");
+                    return;
+                }
+
                 channel = opened;
                 channel.onmessage = ({ data }) => {
                     const message = parse(data);
                     if (message?.kind === "bye") end(message.reason === "unanswered" ? "unanswered" : "bye");
                     if (message?.kind === "control") tell("OnControl", (control = message.allowed === true));
+                    hearCursor(message);
                     if (message?.kind === "status") {
                         paused = message.paused === true;
                         notice = notices.includes(message.notice) ? message.notice : null;
+                        slow = message.slow === true;
+                        if (sound !== (message.sound === true)) tell("OnSound", (sound = message.sound === true));
                         show();
                     }
                 };
@@ -379,10 +471,9 @@
                     const { description, candidate } = JSON.parse(json);
                     if (!connection) return;
                     if (description) {
-                        await connection.setRemoteDescription(quickStart(description));
+                        await connection.setRemoteDescription(description);
                         if (description.type === "offer") {
-                            for (const transceiver of connection.getTransceivers()) prefer(transceiver, RTCRtpReceiver.getCapabilities("video").codecs);
-                            await connection.setLocalDescription();
+                            await describe();
                             signal({ description: connection.localDescription.toJSON() });
                         }
                     } else if (candidate) {
@@ -402,62 +493,64 @@
         key: (code, down) => pressKey(code, down),
 
         // Helper: Asks For Control On The Sharer's Bar
-        ask: () => say({ kind: "ask" }),
+        ask: () => {
+            say({ kind: "ask" });
+            document.querySelector(".remote")?.focus();
+        },
 
         // Helper: Actual Size Or Fitted, Their Choice Alone
         actualSize: (value) => {
             actual = value;
             fit();
+            document.querySelector(".remote")?.focus();
         },
 
         // Goodbye With Its Reason, Then The Session Ends Here
         stop: (reason) => {
-            stopping = true;
             say(reason ? { kind: "bye", reason } : { kind: "bye" });
             end("stopped");
         },
 
         // Helper: Their Picture's Size, And Frames Shown Since Last Asked
-        picture: async () => {
+        picture: () => {
             const video = document.getElementById("remote-screen");
             if (!connection || !video?.videoWidth) return null;
-            const inbound = [...(await connection.getStats()).values()].find((each) => each.type === "inbound-rtp" && each.kind === "video");
-            const now = { time: performance.now(), frames: inbound?.framesDecoded ?? 0 };
-            const fps = counted && now.frames >= counted.frames ? Math.round(((now.frames - counted.frames) * 1000) / (now.time - counted.time)) : 0;
-            counted = now;
-            return { width: video.videoWidth, height: video.videoHeight, fps };
+            // Frames Over The Last Second, Read Four Times A Second
+            const now = { time: performance.now(), frames: receiving?.frames() ?? 0 };
+            counted = [...(counted ?? []).filter((each) => now.time - each.time <= 1000 && each.frames <= now.frames), now];
+            const first = counted[0];
+            if (now.time - first.time < 500) return null;
+            const fps = Math.round(((now.frames - first.frames) * 1000) / (now.time - first.time));
+            return { width: video.videoWidth, height: video.videoHeight, fps, slow };
         },
 
         // Codec, Encoder, Frames, Bitrate And Round Trip, For Tests
         stats: async () => {
             if (!connection) return null;
             const all = [...(await connection.getStats()).values()];
-            const video = all.find((each) => (each.type === "outbound-rtp" || each.type === "inbound-rtp") && each.kind === "video");
-            const codec = all.find((each) => each.id === video?.codecId);
             const pair = all.find((each) => each.type === "candidate-pair" && each.nominated && each.state === "succeeded");
             const local = all.find((each) => each.id === pair?.localCandidateId);
-            return {
-                codec: codec?.mimeType,
-                encoder: video?.encoderImplementation,
-                decoder: video?.decoderImplementation,
-                hardware: video?.powerEfficientEncoder ?? video?.powerEfficientDecoder,
-                width: video?.frameWidth,
-                height: video?.frameHeight,
-                fps: video?.framesPerSecond,
-                frames: video?.framesEncoded ?? video?.framesDecoded,
-                bytes: video?.bytesSent ?? video?.bytesReceived,
-                limitation: video?.qualityLimitationReason,
-                roundTrip: pair?.currentRoundTripTime,
-                route: local?.candidateType,
-                address: local?.address,
-            };
+            const shown = document.getElementById("remote-screen");
+            const helper = receiving ? { width: shown?.videoWidth, height: shown?.videoHeight } : {};
+            const audio = all.find((each) => (each.type === "inbound-rtp" || each.type === "outbound-rtp") && each.kind === "audio");
+            helper.soundBytes = audio?.bytesReceived ?? audio?.bytesSent ?? 0;
+            return { ...(sending?.stats() ?? receiving?.stats()), ...helper, roundTrip: pair?.currentRoundTripTime, route: local?.candidateType, address: local?.address };
         },
 
-        fullScreen: () =>
-            document
-                .getElementById("remote-screen")
-                ?.parentElement?.requestFullscreen()
-                .then(() => navigator.keyboard?.lock?.().catch(() => {}))
-                .catch(() => {}),
+        // Helper: Full Screen, Esc Held Leaves, Said A Moment
+        fullScreen: () => {
+            const box = document.getElementById("remote-screen")?.parentElement;
+            box?.requestFullscreen()
+                .then(() => {
+                    navigator.keyboard?.lock?.().catch(() => {});
+                    box.focus();
+                    box.dataset.hint = "Hold Esc to Leave Full Screen";
+                    setTimeout(() => delete box.dataset.hint, 3000);
+                })
+                .catch(() => {});
+        },
+
+        // Helper: The Keyboard Back On Their Picture After A Button
+        focus: () => document.querySelector(".remote")?.focus(),
     };
 })();

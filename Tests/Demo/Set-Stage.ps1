@@ -3,7 +3,7 @@
 param([switch]$ShowBar, [switch]$Stop)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $work = Join-Path $env:TEMP "LetsControl Tests"
-$exe = "$root\LetsControl.Desktop\bin\Debug\net11.0-windows\LetsControl.Desktop.exe"
+$exe = "$root\LetsControl.Desktop\bin\Debug\net11.0-windows10.0.26100.0\LetsControl.Desktop.exe"
 Add-Type -Namespace D -Name W -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -49,7 +49,6 @@ foreach ($pair in @(@("a", 9301, $sharerPlace), @("b", 9302, $helperPlace))) {
     Remove-Item "$work\sandbox-$($pair[0])\AppData\LetsControl Debug\settings.json" -ErrorAction SilentlyContinue
     $env:LETSCONTROL_ROOT = "$work\sandbox-$($pair[0])"
     $env:LETSCONTROL_DEBUG_PORT = "$($pair[1])"
-    $env:LETSCONTROL_SCREEN = if ($other) { "Screen 1" } else { "Entire screen" }
     $env:LETSCONTROL_SHOW_BAR = if ($ShowBar -and $pair[0] -eq "a") { "1" } else { $null }
     $env:LETSCONTROL_HIDE_WINDOW = if ($pair[0] -eq "b") { "1" } else { $null }
     $process = Start-Process -FilePath $exe -PassThru

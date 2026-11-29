@@ -48,7 +48,7 @@ const pointAt = async (shareX, shareY) => {
 const sharedScreen = () => {
     const logs = path.join(os.tmpdir(), "LetsControl Tests", "sandbox-a", "Documents", "LetsControl Debug", "Logs");
     const newest = fs.readdirSync(logs).sort().at(-1);
-    const line = fs.readFileSync(path.join(logs, newest), "utf8").split(/\r?\n/).filter((each) => each.includes("Shared screen:")).at(-1);
+    const line = fs.readFileSync(path.join(logs, newest), "utf8").split(/\r?\n/).filter((each) => each.includes("Shared Screen:")).at(-1);
     const [, left, top, width, height] = line.match(/Left = (-?\d+), Top = (-?\d+), Width = (\d+), Height = (\d+)/).map(Number);
     return { line: line.slice(line.indexOf("Shared")), left, top, width, height };
 };

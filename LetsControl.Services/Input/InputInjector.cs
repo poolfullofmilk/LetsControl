@@ -20,6 +20,7 @@ public sealed record RemoteInput(
 public static partial class InputInjector
 {
     private const uint MouseInput = 0;
+    private const nint ToolWindow = 0x80;
     private const uint KeyboardInput = 1;
     private const uint Move = 0x1;
     private const uint Wheel = 0x800;
@@ -225,6 +226,26 @@ public static partial class InputInjector
 
                 break;
         }
+    }
+
+    public static bool ReachesThisApp(RemoteInput input, ScreenBounds screen)
+    {
+        // Their Clicks And Keys Never Press LetsControl's Own Windows
+        var (x, y) = PixelOf(screen, input.X, input.Y);
+        var window = input.Kind switch
+        {
+            "down" => WindowFromPoint(new CursorPoint { X = x, Y = y }),
+            "wheel" when GetCursorPos(out var point) => WindowFromPoint(point),
+            "key" or "text" => GetForegroundWindow(),
+            _ => 0,
+        };
+
+        // The Bar, Frame And Dot Handle Their Own Clicks
+        var root = window == 0 ? 0 : GetAncestor(window, 2);
+        return root != 0
+            && GetWindowThreadProcessId(root, out var process) != 0
+            && process == Environment.ProcessId
+            && (GetWindowLongPtrW(root, -20) & ToolWindow) == 0;
     }
 
     public static void Type(string text)
@@ -471,4 +492,30 @@ public static partial class InputInjector
 
     [LibraryImport("user32.dll")]
     private static partial int GetSystemMetrics(int index);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out CursorPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(CursorPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(nint window, int index);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint window, uint kind);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint process);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
+    }
 }

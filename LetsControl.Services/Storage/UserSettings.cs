@@ -9,7 +9,8 @@ namespace LetsControl.Services.Storage;
 public sealed record UserSettings(
     string? Server = null,
     WindowBounds? Window = null,
-    bool BarInCorner = false
+    bool BarInCorner = false,
+    string? Screen = null
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();

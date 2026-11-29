@@ -1,9 +1,9 @@
 # Builds Debug, Then Starts A Sharer And A Helper
 # Each Copy Keeps Its Files Under Its Own Sandbox
-param([switch]$NoBuild, [switch]$ShowBar, [switch]$SameScreen, [string]$Server, [string]$Screen = "Screen 1", [int]$Check)
+param([switch]$NoBuild, [switch]$ShowBar, [switch]$SameScreen, [string]$Server, [string]$Screen = "Screen 1", [int]$Check, [int]$Ask)
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $env:TEMP "LetsControl Tests"
-$exe = "$root\LetsControl.Desktop\bin\Debug\net11.0-windows\LetsControl.Desktop.exe"
+$exe = "$root\LetsControl.Desktop\bin\Debug\net11.0-windows10.0.26100.0\LetsControl.Desktop.exe"
 Get-Process LetsControl.Desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 if (-not $NoBuild) {
@@ -11,7 +11,7 @@ if (-not $NoBuild) {
     $output | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line -replace '\[C:.*\]', '' } | Sort-Object -Unique
 }
 
-# The Shared Screen: Chromium's Screen N Is Windows' Nth Display
+# The Shared Screen: Screen N Is Windows' Nth Display
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -56,10 +56,9 @@ $shared = if ($Screen -match '^Screen (\d+)$') { [StartCopies]::Attached([int]$M
 $windows = @{ a = @(2560, -510, 4000, 740); b = @(2560, 740, 4000, 1990) }
 if ($Screen -ne "Screen 1") { $windows = @{ a = @(0, 0, 1280, 1380); b = @(1280, 0, 2560, 1380) } }
 
-# A Lone Monitor Is Chromium's Entire Screen
+# A Lone Monitor Holds Both Windows
 if (-not [StartCopies]::Attached(2)) {
     $SameScreen = $true
-    if ($Screen -eq "Screen 1") { $Screen = "Entire screen" }
 }
 
 # Or Both On The Shared One, Else The First
@@ -76,12 +75,15 @@ foreach ($pair in @(@("a", 9301), @("b", 9302))) {
     $left, $top, $right, $bottom = $windows[$pair[0]]
     $settings = [ordered]@{ Window = [ordered]@{ Left = $left; Top = $top; Right = $right; Bottom = $bottom; IsMaximized = $false } }
     if ($Server) { $settings.Server = $Server }
+
+    # The App Shares The Monitor Its Settings Name
+    if ($shared) { $settings.Screen = $shared }
     [System.IO.File]::WriteAllText("$folder\settings.json", ($settings | ConvertTo-Json))
     $env:LETSCONTROL_ROOT = $sandbox
     $env:LETSCONTROL_DEBUG_PORT = "$($pair[1])"
-    $env:LETSCONTROL_SCREEN = $Screen
     $env:LETSCONTROL_SHOW_BAR = if ($ShowBar) { "1" } else { $null }
     $env:LETSCONTROL_CHECK_SECONDS = if ($Check) { "$Check" } else { $null }
+    $env:LETSCONTROL_ASK_SECONDS = if ($Ask) { "$Ask" } else { $null }
 
     # Never Steals Focus, Never Draws Beyond The Screen Meant
     $env:LETSCONTROL_QUIET = "1"

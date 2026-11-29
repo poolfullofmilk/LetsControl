@@ -1,0 +1,38 @@
+@* Screen Row *@
+<SettingRow Title="Screen">
+    @* Screen Select *@
+    <FieldDetail Class="fixed-width"
+                 Detail="@Detail(_chosen)">
+        <ChoiceSelect T="ScreenBounds"
+                      Value="_chosen"
+                      ValueChanged="Choose"
+                      OpenChanged="Outline"
+                      ToStringFunc="Label"
+                      Disabled="@(_screens.Count < 2)"
+                      aria-label="Screen">
+            @foreach (var screen in _screens)
+            {
+                <MudSelectItem T="ScreenBounds"
+                               Value="screen">
+                    <MudStack Row
+                              Justify="Justify.SpaceBetween"
+                              AlignItems="AlignItems.Center"
+                              Spacing="4">
+                        <MudText Typo="Typo.body2">@screen.Name</MudText>
+                        <MudStack Spacing="0"
+                                  AlignItems="AlignItems.End">
+                            <MudText Typo="Typo.body2"
+                                     Class="mud-text-secondary">
+                                @Size(screen)
+                            </MudText>
+                            <MudText Typo="Typo.body2"
+                                     Class="mud-text-secondary">
+                                @($"{screen.RefreshRate} Hz")
+                            </MudText>
+                        </MudStack>
+                    </MudStack>
+                </MudSelectItem>
+            }
+        </ChoiceSelect>
+    </FieldDetail>
+</SettingRow>

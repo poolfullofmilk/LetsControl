@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using LetsControl.Data.Helpers;
+using NLog;
 
 namespace LetsControl.Services.Session;
 
@@ -23,6 +24,8 @@ public sealed class OutdatedException() : Exception("Outdated");
 
 public sealed class Peer : IAsyncDisposable
 {
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+
     // Signaling Is A Few Kilobytes, Like The Relay's Own Limit
     private const int MaxMessage = 64 * 1024;
     private static readonly TimeSpan s_connectLimit = TimeSpan.FromSeconds(15);
@@ -156,6 +159,21 @@ public sealed class Peer : IAsyncDisposable
             channel.Open(await ReceiveBytesAsync(cancellation))
         );
         return document.RootElement.Clone();
+    }
+
+    public async Task TellQuietlyAsync(object message)
+    {
+        // The Link May Be Dead, Then Nothing Is Lost
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await SendAsync(message, limit.Token);
+        }
+        catch (Exception exception)
+            when (IsNetworkFailure(exception) || exception is ObjectDisposedException)
+        {
+            s_logger.Debug($"Failed To Tell Them, {exception.GetType().Name}");
+        }
     }
 
     public static bool IsNetworkFailure(Exception exception)

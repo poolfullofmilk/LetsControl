@@ -80,7 +80,8 @@
         }
 
     /* Why Their Picture Stopped, In A Glass Chip Over It */
-    .remote[data-notice]::after {
+    .remote[data-notice]::after,
+    .remote[data-hint]::before {
         position: absolute;
         padding: 6px 12px;
         border-radius: var(--radius-pill);
@@ -111,3 +112,23 @@
     .remote[data-notice="asking"]::after {
         content: "Waiting for Them to Keep Sharing";
     }
+
+    .remote[data-notice="mouse"]::after {
+        content: "Waiting for Their Mouse";
+    }
+
+    /* A Hint At The Top A Moment, Then Gone */
+    .remote[data-hint]::before {
+        top: 24px;
+        left: 50%;
+        z-index: 1;
+        content: attr(data-hint);
+        translate: -50% 0;
+    }
+
+/* Their Cursor Over Their Picture, Never In The Way */
+.remote-cursor {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+}

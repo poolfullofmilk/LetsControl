@@ -27,7 +27,6 @@
                         @* Try Again Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Info"
-                                   Size="Size.Small"
                                    StartIcon="@Icons.Material.Rounded.Refresh"
                                    OnClick="Sharing.TryAgain">
                             Try Again
@@ -47,23 +46,19 @@
                                 Switch="Sharing.Paused"
                                 SwitchChanged="Sharing.SetPausedAsync" />
                     <MudDivider />
+                    <SettingRow Title="Share Sound"
+                                Switch="Sharing.SoundShared"
+                                SwitchChanged="Sharing.SetSoundAsync" />
+                    <MudDivider />
                     <SettingRow Title="Sharing For">
                         <Elapsed Since="Sharing.LiveSince" />
                     </SettingRow>
+                    <MudDivider />
+                    <ScreenSelect />
                     <MudStack Row
                               Justify="Justify.FlexEnd"
                               Spacing="2"
                               Class="pt-3 pb-4">
-                        @if (_screens > 1)
-                        {
-                            @* Switch Screen Button *@
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Info"
-                                       StartIcon="@Icons.Material.Rounded.Monitor"
-                                       OnClick="Sharing.SwitchScreenAsync">
-                                Switch Screen
-                            </MudButton>
-                        }
                         @* Stop Button *@
                         <MudButton Variant="Variant.Filled"
                                    Color="Color.Error"
@@ -98,6 +93,8 @@
                              Class="mud-text-secondary pb-4">
                         Read it to the person who helps you
                     </MudText>
+                    <MudDivider />
+                    <ScreenSelect />
                 </Panel>
                 break;
         }

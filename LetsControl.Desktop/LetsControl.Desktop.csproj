@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <TargetFramework>net11.0-windows</TargetFramework>
+        <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
         <GenerateSupportedOSPlatformAttribute>false</GenerateSupportedOSPlatformAttribute>
         <UseWPF>true</UseWPF>
         <Nullable>enable</Nullable>
@@ -14,7 +14,7 @@
         <DebugType>embedded</DebugType>
         <Description>Lets Someone You Trust See and Control Your Screen</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.2</Version>
+        <Version>1.0.3</Version>
         <AssemblyTitle>LetsControl</AssemblyTitle>
         <Product>LetsControl</Product>
         <Company>poolfullofmilk</Company>
