@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Theming;
@@ -17,9 +18,10 @@ public partial class App : Application
 
     private EventWaitHandle? _showSignal;
 
-    protected override void OnStartup(StartupEventArgs eventArgs)
+    [ModuleInitializer]
+    internal static void SetUpLogging()
     {
-        base.OnStartup(eventArgs);
+        // Set Before Any Logger, So No NLog File Loads
         LogManager
             .Setup()
             .LoadConfiguration(configuration =>
@@ -34,6 +36,36 @@ public partial class App : Application
                     // Written On Its Own Thread, Callers Never Wait On Disk
                     .WithAsync(NLog.Targets.Wrappers.AsyncTargetWrapperOverflowAction.Grow)
             );
+    }
+
+    protected override void OnStartup(StartupEventArgs eventArgs)
+    {
+        base.OnStartup(eventArgs);
+
+        // Release Builds Take No Browser Settings From Outside
+#if !DEBUG
+        foreach (var name in Environment.GetEnvironmentVariables().Keys.OfType<string>())
+        {
+            if (name.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+        }
+#endif
+
+        // As Administrator The Helper Could Reach Every App, So Never
+        if (Environment.IsPrivilegedProcess)
+        {
+            s_logger.Warn("Refused To Run As Administrator");
+            MessageBox.Show(
+                "LetsControl does not run as administrator, start it normally",
+                AppInfo.DisplayName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning
+            );
+            Shutdown(1);
+            return;
+        }
 
         // A Crash Off The Window's Thread Ends LetsControl, Logged First
         AppDomain.CurrentDomain.UnhandledException += (_, exceptionArgs) =>
@@ -43,12 +75,24 @@ public partial class App : Application
         };
 
         // A Second Launch Shows The First Window Instead
-        _showSignal = new EventWaitHandle(
-            false,
-            EventResetMode.AutoReset,
-            AppInfo.SignalName("Show"),
-            out var isFirstInstance
-        );
+        bool isFirstInstance;
+        try
+        {
+            _showSignal = new EventWaitHandle(
+                false,
+                EventResetMode.AutoReset,
+                AppInfo.SignalName("Show"),
+                out isFirstInstance
+            );
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Held By A Copy We Cannot Reach
+            s_logger.Warn("Found Another Copy Running");
+            Shutdown();
+            return;
+        }
+
         if (!isFirstInstance)
         {
             _showSignal.Set();

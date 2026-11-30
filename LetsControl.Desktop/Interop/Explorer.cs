@@ -8,12 +8,18 @@ public static class Explorer
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
 
+    // Windows' Own, Never One Planted Beside The Exe
+    private static readonly string s_explorer = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        "explorer.exe"
+    );
+
     public static void Open(string target)
     {
         // A File Or Folder In Its Default App, Through Explorer
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\""))?.Dispose();
+            Process.Start(new ProcessStartInfo(s_explorer, $"\"{target}\""))?.Dispose();
         }
         catch (Win32Exception exception)
         {

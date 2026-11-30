@@ -20,7 +20,8 @@ public sealed record RemoteInput(
 public static partial class InputInjector
 {
     private const uint MouseInput = 0;
-    private const nint ToolWindow = 0x80;
+    private const nint NoActivate = 0x8000000;
+    private const uint NextWindow = 2;
     private const uint KeyboardInput = 1;
     private const uint Move = 0x1;
     private const uint Wheel = 0x800;
@@ -230,22 +231,53 @@ public static partial class InputInjector
 
     public static bool ReachesThisApp(RemoteInput input, ScreenBounds screen)
     {
-        // Their Clicks And Keys Never Press LetsControl's Own Windows
-        var (x, y) = PixelOf(screen, input.X, input.Y);
-        var window = input.Kind switch
+        // Letting Go Always Lands, Nothing Stays Held
+        switch (input.Kind)
         {
-            "down" => WindowFromPoint(new CursorPoint { X = x, Y = y }),
-            "wheel" when GetCursorPos(out var point) => WindowFromPoint(point),
-            "key" or "text" => GetForegroundWindow(),
-            _ => 0,
-        };
+            case "down":
+                var (x, y) = PixelOf(screen, input.X, input.Y);
+                return CoversPoint(x, y);
+            case "wheel":
+                return GetCursorPos(out var point) && CoversPoint(point.X, point.Y);
+            case "key" when input.Down:
+            case "text":
+                return IsOwnWindow(GetForegroundWindow());
+            default:
+                return false;
+        }
+    }
 
-        // The Bar, Frame And Dot Handle Their Own Clicks
+    private static bool CoversPoint(int x, int y)
+    {
+        // Any Window Of Ours There, Whatever Lies Above It
+        for (var window = GetTopWindow(0); window != 0; window = GetWindow(window, NextWindow))
+        {
+            if (
+                IsOwnWindow(window)
+                && IsWindowVisible(window)
+                && !IsIconic(window)
+                && GetWindowRect(window, out var rect)
+                && x >= rect.Left
+                && x < rect.Right
+                && y >= rect.Top
+                && y < rect.Bottom
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsOwnWindow(nint window)
+    {
+        // The Bar, Frame And Dot Never Activate
         var root = window == 0 ? 0 : GetAncestor(window, 2);
         return root != 0
             && GetWindowThreadProcessId(root, out var process) != 0
             && process == Environment.ProcessId
-            && (GetWindowLongPtrW(root, -20) & ToolWindow) == 0;
+            && (GetWindowLongPtrW(root, -20) & NoActivate) == 0;
     }
 
     public static void Type(string text)
@@ -354,7 +386,7 @@ public static partial class InputInjector
     private static IEnumerable<Input> TextInputs(string text)
     {
         // New Lines Press Enter, Tabs Press Tab, Returns Are Dropped
-        foreach (var character in text.Length > MostText ? text[..MostText] : text)
+        foreach (var character in Shortened(text))
         {
             if (character is '\r')
             {
@@ -370,6 +402,17 @@ public static partial class InputInjector
             yield return Key(virtualKey, scan, flags);
             yield return Key(virtualKey, scan, flags | KeyUp);
         }
+    }
+
+    public static string Shortened(string text)
+    {
+        // Never Half An Emoji At The Cut
+        if (text.Length <= MostText)
+        {
+            return text;
+        }
+
+        return text[..(char.IsHighSurrogate(text[MostText - 1]) ? MostText - 1 : MostText)];
     }
 
     private static int WheelOf(double units)
@@ -437,6 +480,7 @@ public static partial class InputInjector
             && WheelOf(1e9) == MostWheel
             && TextInputs("a\r\n\u00E9").Count() == 6
             && TextInputs(new string('x', MostText + 5)).Count() == MostText * 2
+            && Shortened(new string('x', MostText - 1) + "\U0001F600").Length == MostText - 1
             && TextInputs("\n").First().Data.Keyboard is { Scan: 0x1C, Flags: ScanCode }
             && TextInputs("\u00E9").Last().Data.Keyboard is { Scan: 0xE9, Flags: Unicode | KeyUp }
             && CodeOf(0x5B, true, 0x5B) == "MetaLeft"
@@ -498,7 +542,22 @@ public static partial class InputInjector
     private static partial bool GetCursorPos(out CursorPoint point);
 
     [LibraryImport("user32.dll")]
-    private static partial nint WindowFromPoint(CursorPoint point);
+    private static partial nint GetTopWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindow(nint window, uint relation);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out WindowRectangle rectangle);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
@@ -517,5 +576,14 @@ public static partial class InputInjector
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRectangle
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 }

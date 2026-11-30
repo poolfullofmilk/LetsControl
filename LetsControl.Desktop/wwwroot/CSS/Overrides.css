@@ -67,7 +67,7 @@
 }
 
     .mud-chip .mud-chip-icon {
-        margin-inline-end: 6px;
+        margin-inline-end: 4px;
     }
 
     /* The Record Dot Pulses Every Two Seconds In Three Steps */
@@ -122,7 +122,7 @@
 }
 
 .mud-button-root {
-    transition: background-color var(--quick), color var(--quick), opacity var(--quick);
+    transition: background-color var(--fade), color var(--fade), opacity var(--fade);
 }
 
 /* Small Buttons Keep Their Padding, Not Their Smaller Text */
@@ -193,6 +193,17 @@
     }
 }
 
+/* What Goes Fades Out The Same Way */
+.leave {
+    animation: leave var(--fade) forwards;
+}
+
+@keyframes leave {
+    to {
+        opacity: 0;
+    }
+}
+
 /* Quick Loads Show No Spinner */
 .mud-progress-circular .mud-progress-circular-svg {
     animation: fade-in var(--fade) 300ms backwards;
@@ -206,9 +217,18 @@
     .mud-alert.delayed,
     .fade-in,
     .page > *,
+    .leave,
     .remote video[data-ready],
-    .remote[data-notice]::after {
+    .remote[data-notice]::after,
+    .remote[data-leaving]::after,
+    .remote[data-hint]::before {
         animation: none;
+    }
+
+    /* Gone At Once, Not Faded */
+    .leave,
+    .remote[data-leaving]:not([data-notice])::after {
+        opacity: 0;
     }
 
     .remote video {
@@ -289,7 +309,7 @@
 }
 
 .mud-nav-link {
-    transition: background-color var(--quick), color var(--quick);
+    transition: background-color var(--fade), color var(--fade);
 }
 
     .mud-nav-link .mud-nav-link-text {

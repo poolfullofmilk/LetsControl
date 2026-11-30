@@ -12,6 +12,9 @@ public partial class AllowDialog
 
     private readonly long _shown = Stopwatch.GetTimestamp();
 
+    // The Window Came Forward, The Guard Counts From Later
+    private static long s_forwardAt;
+
     [CascadingParameter]
     public required IMudDialogInstance MudDialog { get; set; }
 
@@ -31,9 +34,15 @@ public partial class AllowDialog
             : ShareAnswer.Deny;
     }
 
+    public static void CameForward()
+    {
+        s_forwardAt = Stopwatch.GetTimestamp();
+    }
+
     private void Answer(ShareAnswer answer)
     {
-        if (answer == ShareAnswer.Deny || Stopwatch.GetElapsedTime(_shown) >= s_armedAfter)
+        var since = Math.Max(_shown, s_forwardAt);
+        if (answer == ShareAnswer.Deny || Stopwatch.GetElapsedTime(since) >= s_armedAfter)
         {
             MudDialog.Close(DialogResult.Ok(answer));
         }

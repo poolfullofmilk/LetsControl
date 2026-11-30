@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -26,7 +27,13 @@ public static partial class Overlay
     // Pill Edge To Screen Edge, In Pixels At 100%
     private const double EdgeGap = 12;
     private static readonly nint s_topmost = -1;
+
+    // The Page's 150 Ms Ease Out, For Everything
     private static readonly Duration s_fade = TimeSpan.FromMilliseconds(150);
+    private static readonly CubicEase s_easing = new() { EasingMode = EasingMode.EaseOut };
+
+    // A Slide Under Way, Replaced When Another Starts
+    private static readonly Dictionary<Window, EventHandler> s_slides = [];
 
     // Tests May Photograph Overlays, Release Builds Never
     private static readonly uint s_affinity = AppInfo.TestSwitch("LETSCONTROL_SHOW_BAR") is null
@@ -97,7 +104,13 @@ public static partial class Overlay
         );
     }
 
-    public static void PlaceAtTop(Window window, ScreenBounds screen, double margin, bool inCorner)
+    public static void PlaceAtTop(
+        Window window,
+        ScreenBounds screen,
+        double margin,
+        bool inCorner,
+        bool slide = false
+    )
     {
         // Top Middle Or Top Left, In The Screen's Own Pixels
         var handle = Handle(window);
@@ -111,7 +124,49 @@ public static partial class Overlay
         var left = inCorner
             ? screen.Left - (int)Math.Round((margin - EdgeGap) * scale)
             : screen.Left + ((screen.Width - width) / 2);
+        if (slide)
+        {
+            SlideTo(window, left, screen.Top);
+            return;
+        }
+
+        StopSlide(window);
         Place(window, left, screen.Top, 0, 0);
+    }
+
+    private static void SlideTo(Window window, int left, int top)
+    {
+        // Glides Along The Top, Or Jumps Without Animations
+        StopSlide(window);
+        var from = (int)WindowRect(window).Left;
+        if (!Animates || from == left)
+        {
+            Place(window, left, top, 0, 0);
+            return;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        void Step(object? sender, EventArgs eventArgs)
+        {
+            var progress = Math.Min(1, Stopwatch.GetElapsedTime(started) / s_fade.TimeSpan);
+            var eased = s_easing.Ease(progress);
+            Place(window, (int)Math.Round(from + (left - from) * eased), top, 0, 0);
+            if (progress >= 1)
+            {
+                StopSlide(window);
+            }
+        }
+
+        s_slides[window] = Step;
+        CompositionTarget.Rendering += Step;
+    }
+
+    private static void StopSlide(Window window)
+    {
+        if (s_slides.Remove(window, out var step))
+        {
+            CompositionTarget.Rendering -= step;
+        }
     }
 
     public static void Raise(Window window)
@@ -119,10 +174,54 @@ public static partial class Overlay
         _ = SetWindowPos(Handle(window), s_topmost, 0, 0, 0, 0, NoMove | NoSize | NoActivation);
     }
 
-    public static void FadeTo(Window window, double opacity)
+    // When Windows Shows No Animations, Neither Does LetsControl
+    public static bool Animates => SystemParameters.ClientAreaAnimation;
+
+    // The Bar's Buttons Fade Their Colour In This
+    public static Duration Fade => Animates ? s_fade : new Duration(TimeSpan.Zero);
+
+    public static void FadeTo(Window window, double opacity, Action? done = null)
     {
         // The App's 150 Ms Crossfade, Here In WPF
-        window.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(opacity, s_fade));
+        if (!Animates)
+        {
+            window.BeginAnimation(UIElement.OpacityProperty, null);
+            window.Opacity = opacity;
+            done?.Invoke();
+            return;
+        }
+
+        var fade = new DoubleAnimation(opacity, s_fade) { EasingFunction = s_easing };
+        if (done is not null)
+        {
+            fade.Completed += (_, _) => done();
+        }
+
+        window.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    public static void FadeOutAndClose(Window window)
+    {
+        // Fades Out Like Everything Else, Then Goes
+        window.IsHitTestVisible = false;
+        StopSlide(window);
+        FadeTo(window, 0, window.Close);
+    }
+
+    public static void ColorTo(SolidColorBrush brush, Color color)
+    {
+        // A Colour Change Crossfades In The Same Time
+        if (!Animates)
+        {
+            brush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+            brush.Color = color;
+            return;
+        }
+
+        brush.BeginAnimation(
+            SolidColorBrush.ColorProperty,
+            new ColorAnimation(color, s_fade) { EasingFunction = s_easing }
+        );
     }
 
     public static Rect WindowRect(Window window)

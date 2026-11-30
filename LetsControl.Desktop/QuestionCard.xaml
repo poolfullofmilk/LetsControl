@@ -17,15 +17,15 @@
     Opacity="0"
 >
     <!-- Room Round The Pill For Its Shadow -->
-    <Border Margin="40,12,40,40" Padding="14,8,8,8" Style="{StaticResource OverlayPill}">
+    <Border Margin="40,12,40,40" Padding="12" Style="{StaticResource OverlayPill}">
         <StackPanel Orientation="Horizontal">
-            <Viewbox Width="20" Height="20" VerticalAlignment="Center">
+            <Viewbox Width="18" Height="18" VerticalAlignment="Center">
                 <Canvas Width="24" Height="24">
                     <Path x:Name="Glyph" Fill="{StaticResource AccentLight}" />
                 </Canvas>
             </Viewbox>
             <TextBlock
-                Margin="10,0,16,0"
+                Margin="8,0,16,0"
                 VerticalAlignment="Center"
                 Foreground="{StaticResource TextPrimary}"
                 Text="Someone entered your code"

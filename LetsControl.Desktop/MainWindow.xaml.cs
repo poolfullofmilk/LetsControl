@@ -8,10 +8,12 @@ using System.Windows.Shell;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
 using LetsControl.Desktop.Components;
+using LetsControl.Desktop.Components.Shared.Dialogs;
 using LetsControl.Desktop.Interop;
 using LetsControl.Services.Session;
 using LetsControl.Services.Sound;
 using LetsControl.Services.Storage;
+using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
@@ -70,7 +72,12 @@ public partial class MainWindow : Window
         SystemEvents.SessionSwitch += OnSessionSwitch;
 
         // The Question In Front, Its Card Has Done Its Job
-        Activated += (_, _) => CloseCard();
+        Activated += (_, _) =>
+        {
+            AllowDialog.CameForward();
+            CloseCard();
+            RefuseTheirSwitch();
+        };
         SourceInitialized += (_, _) =>
         {
             WindowCaptionTheme.Apply(this);
@@ -137,6 +144,16 @@ public partial class MainWindow : Window
         };
         page.BlazorWebViewInitialized += (_, initialized) =>
             SetUpBrowser(page, initialized.WebView.CoreWebView2);
+
+        // No Link Leaves The App, Every Outside Page Is Refused
+        page.UrlLoading += (_, loading) =>
+        {
+            if (loading.UrlLoadingStrategy != UrlLoadingStrategy.OpenInWebView)
+            {
+                s_logger.Warn("Refused A Page Outside The App");
+                loading.UrlLoadingStrategy = UrlLoadingStrategy.CancelLoad;
+            }
+        };
         return page;
     }
 
@@ -197,6 +214,14 @@ public partial class MainWindow : Window
             AppInfo.TestSwitch("LETSCONTROL_DEBUG_PORT") is not null;
         browser.NewWindowRequested += (_, requested) => requested.Handled = true;
 
+        // No Downloads And Nothing Dropped In From Outside
+        browser.DownloadStarting += (_, starting) =>
+        {
+            starting.Cancel = true;
+            s_logger.Warn("Refused A Download");
+        };
+        page.WebView.AllowExternalDrop = false;
+
         // No Camera, Microphone, Location Or Anything Else, Ever
         browser.PermissionRequested += (_, requested) =>
         {
@@ -214,7 +239,8 @@ public partial class MainWindow : Window
         browser.WebMessageReceived += (_, received) =>
         {
             if (
-                received.TryGetWebMessageAsString() is { } message
+                IsFromApp(browser, received.Source)
+                && TextOf(received) is { } message
                 && message.StartsWith("input:", StringComparison.Ordinal)
             )
             {
@@ -223,6 +249,38 @@ public partial class MainWindow : Window
         };
         browser.ContainsFullScreenElementChanged += (_, _) =>
             ShowFullScreen(browser.ContainsFullScreenElement);
+    }
+
+    private static bool IsFromApp(CoreWebView2 browser, string source)
+    {
+        // Only The App's Own Page, Never Another Origin
+        return Uri.TryCreate(source, UriKind.Absolute, out var from)
+            && Uri.TryCreate(browser.Source, UriKind.Absolute, out var page)
+            && from.Scheme == page.Scheme
+            && from.Authority == page.Authority;
+    }
+
+    private static string? TextOf(CoreWebView2WebMessageReceivedEventArgs received)
+    {
+        try
+        {
+            return received.TryGetWebMessageAsString();
+        }
+        catch (ArgumentException)
+        {
+            // Not Text, So Not Input
+            return null;
+        }
+    }
+
+    private void RefuseTheirSwitch()
+    {
+        // The Helper Never Brings LetsControl Forward, Whatever Tool They Use
+        if (_sharing.State == ShareState.Live && _sharing.ControlAllowed && _sharing.TheirsCameLast)
+        {
+            s_logger.Warn("Refused Their Switch To LetsControl");
+            Dispatcher.BeginInvoke(() => WindowState = WindowState.Minimized);
+        }
     }
 
     private async Task ReplacePageAsync(BlazorWebView dead)

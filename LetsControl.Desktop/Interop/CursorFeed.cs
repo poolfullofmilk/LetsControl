@@ -22,6 +22,9 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
 
     private readonly Lock _lock = new();
     private readonly HashSet<nint> _sent = [];
+
+    // A Shape That Failed Is Tried Again After A Second
+    private readonly Dictionary<nint, long> _failedAt = [];
     private Thread? _thread;
     private volatile bool _running;
     private ScreenBounds _screen;
@@ -51,6 +54,7 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
         _thread?.Join();
         _thread = null;
         _sent.Clear();
+        _failedAt.Clear();
     }
 
     private void Watch()
@@ -81,15 +85,27 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
                     && info.Handle != 0
                     && x is >= 0 and <= 1
                     && y is >= 0 and <= 1;
-                if (shown && _sent.Add(info.Handle) && Shape(info.Handle) is { } shape)
+                if (shown && !_sent.Contains(info.Handle) && IsDue(info.Handle))
                 {
-                    Post($"shape:{shape}");
+                    if (Shape(info.Handle) is { } shape)
+                    {
+                        _sent.Add(info.Handle);
+                        _failedAt.Remove(info.Handle);
+                        Post($"shape:{shape}");
+                    }
+                    else
+                    {
+                        _failedAt[info.Handle] = Environment.TickCount64;
+                    }
                 }
 
-                var now = string.Create(
-                    CultureInfo.InvariantCulture,
-                    $$"""{"x":{{x:0.#####}},"y":{{y:0.#####}},"shape":"{{info.Handle}}","shown":{{(shown ? "true" : "false")}}}"""
-                );
+                // Off Their Screen, Where It Is Stays Here
+                var now = shown
+                    ? string.Create(
+                        CultureInfo.InvariantCulture,
+                        $$"""{"x":{{x:0.#####}},"y":{{y:0.#####}},"shape":"{{info.Handle}}","shown":true}"""
+                    )
+                    : """{"shown":false}""";
                 if (now != last)
                 {
                     last = now;
@@ -103,6 +119,12 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
                 Thread.Sleep(1000);
             }
         }
+    }
+
+    private bool IsDue(nint cursor)
+    {
+        return !_failedAt.TryGetValue(cursor, out var failed)
+            || Environment.TickCount64 - failed > 1000;
     }
 
     private void Post(string message)
@@ -134,8 +156,14 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
                 return null;
             }
 
-            var onBlack = Draw(cursor, width, height, 0x00);
-            var onWhite = Draw(cursor, width, height, 0xFF);
+            if (
+                Draw(cursor, width, height, 0x00) is not { } onBlack
+                || Draw(cursor, width, height, 0xFF) is not { } onWhite
+            )
+            {
+                return null;
+            }
+
             var pixels = new byte[width * height * 4];
             for (var at = 0; at < pixels.Length; at += 4)
             {
@@ -185,7 +213,7 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
         }
     }
 
-    private static byte[] Draw(nint cursor, int width, int height, byte background)
+    private static byte[]? Draw(nint cursor, int width, int height, byte background)
     {
         var header = new BitmapInfo
         {
@@ -199,6 +227,12 @@ public sealed unsafe partial class CursorFeed(Func<CoreWebView2?> browser, Dispa
         var section = CreateDIBSection(context, &header, 0, out var bits, 0, 0);
         try
         {
+            // No Memory For The Drawing, No Shape This Time
+            if (section == 0 || bits == 0)
+            {
+                return null;
+            }
+
             var old = SelectObject(context, section);
             var span = new Span<byte>((void*)bits, width * height * 4);
             span.Fill(background);

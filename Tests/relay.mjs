@@ -1,11 +1,18 @@
 // The Relay's Rules, Checked Without A Screen Or A Window
 import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.slice(1)), "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [configuration = "Debug"] = process.argv.slice(2);
-const dll = path.join(root, "LetsControl.Relay", "bin", configuration, "net11.0", "LetsControl.Relay.dll");
+const folder = path.join(root, "LetsControl.Relay", "bin", configuration, "net11.0");
+const dll = path.join(folder, "LetsControl.Relay.dll");
+
+// The Version The Relay's Own Settings Let In
+const latest = JSON.parse(readFileSync(path.join(folder, "appsettings.json"), "utf8")).Update.Latest;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -14,13 +21,15 @@ const check = (name, ok, detail = "") => {
     console.log(line);
 };
 
-// A Relay Of Its Own On A Spare Port
+// A Relay On A Spare Port, Run In Its Folder
+const relays = [];
 const start = async (port, extra = []) => {
     const log = [];
-    const relay = spawn("dotnet", [dll, "--urls", `http://localhost:${port}`, ...extra], { windowsHide: true });
+    const relay = spawn("dotnet", [dll, "--urls", `http://localhost:${port}`, ...extra], { cwd: folder, windowsHide: true });
+    relays.push(relay);
     relay.stdout.on("data", (data) => log.push(...String(data).split(/\r?\n/)));
     for (let tries = 0; tries < 100; tries++) {
-        if (await fetch(`http://localhost:${port}/`).then((reply) => reply.ok, () => false)) return { relay, log };
+        if (await fetch(`http://localhost:${port}/`).then((reply) => reply.ok, () => false)) return log;
         await wait(100);
     }
 
@@ -28,7 +37,7 @@ const start = async (port, extra = []) => {
 };
 
 // An App's Socket: Messages Queued Until Read, Its Close Awaited
-const connect = (port, route, version = "1.0.0") =>
+const connect = (port, route, version = latest) =>
     new Promise((resolve, reject) => {
         const socket = new WebSocket(`ws://localhost:${port}/${route}`, { headers: { "LetsControl-Version": version } });
         socket.binaryType = "arraybuffer";
@@ -51,14 +60,12 @@ const connect = (port, route, version = "1.0.0") =>
         socket.onerror = () => reject(new Error(`refused ${route}`));
     });
 
-// The Upgrade's Answer Alone, 101 Or Why Not
+// The Upgrade's Answer Alone, A Null Header Left Out
+const upgrade = { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" };
 const status = (port, route, headers = {}) =>
     new Promise((resolve) => {
-        const request = http.request({
-            port,
-            path: `/${route}`,
-            headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers },
-        });
+        const sent = Object.entries({ ...upgrade, "LetsControl-Version": latest, ...headers }).filter(([, value]) => value !== null);
+        const request = http.request({ port, path: `/${route}`, headers: Object.fromEntries(sent) });
         request.on("upgrade", (_, socket) => {
             socket.destroy();
             resolve(101);
@@ -70,7 +77,29 @@ const status = (port, route, headers = {}) =>
         request.on("error", () => resolve(0));
         request.end();
     });
+
+// A Bare Socket That Reads Frames But Never Answers
+const bare = (port, route) =>
+    new Promise((resolve) => {
+        const request = http.request({ port, path: `/${route}`, headers: { ...upgrade, "LetsControl-Version": latest } });
+        request.on("upgrade", (_, socket, head) => {
+            const side = { socket, received: head, ended: new Promise((done) => socket.on("close", () => done(Date.now()))) };
+            socket.on("error", () => {});
+            socket.on("data", (chunk) => (side.received = Buffer.concat([side.received, chunk])));
+            resolve(side);
+        });
+        request.end();
+    });
+const frames = (received) => {
+    const found = [];
+    for (let offset = 0; offset + 2 <= received.length; offset += 2 + (received[offset + 1] & 0x7f)) {
+        found.push({ opcode: received[offset] & 0x0f, text: received.subarray(offset + 2, offset + 2 + (received[offset + 1] & 0x7f)).toString() });
+    }
+
+    return found;
+};
 const closedSoon = (side, ms = 8000) => Promise.race([side.closed.then(() => true), wait(ms).then(() => false)]);
+const nothingFor = (side, ms) => side.next(ms).then(() => false, () => true);
 const pair = async (port) => {
     const host = await connect(port, "host");
     const hello = JSON.parse(await host.next());
@@ -81,10 +110,13 @@ const pair = async (port) => {
 };
 const bytes = (data) => [...new Uint8Array(data)].join(",");
 
-const { relay, log } = await start(5081);
 try {
+    const [log] = await Promise.all([start(5081), start(5082, ["--Update:Latest=1.0.1"]), start(5083, ["--Limits:Connections=3", "--Ice:Urls:0=stun:stun.example.com", "--Ice:Urls:1=turn:turn.example.com", "--Ice:TurnSecret=secret"])]);
     const home = await fetch("http://localhost:5081/").then((reply) => reply.text());
     check("home page", home === "LetsControl Relay", home);
+    const older = await status(5081, "join/100", { "LetsControl-Version": "0.0.1" });
+    const current = await status(5081, "join/100");
+    check("newest version read from appsettings.json", older === 426 && current === 404, `${latest}, 0.0.1 ${older}, ${latest} ${current}`);
 
     // Paired, Then Sealed Bytes Pass Both Ways Untouched
     const first = await pair(5081);
@@ -104,18 +136,25 @@ try {
     first.host.socket.send("text after pairing");
     check("text after pairing ends both", (await closedSoon(first.host)) && (await closedSoon(first.viewer)));
 
+    // The App's Own Close Is Answered, The Other Told Ended
+    const closing = await pair(5081);
+    closing.viewer.socket.close(1000);
+    const answered = await Promise.race([closing.viewer.closed, wait(3000).then(() => ({}))]);
+    const told = await Promise.race([closing.host.closed, wait(3000).then(() => ({}))]);
+    check("a close answered", answered.wasClean === true && answered.code === 1000 && told.reason === "Ended", `clean ${answered.wasClean}, code ${answered.code}, other ${told.reason}`);
+
     // Browsers Always Send An Origin, So Pages Cannot Use It
-    const fromPage = await status(5081, "host", { Origin: "https://example.com", "LetsControl-Version": "1.0.0" });
+    const fromPage = await status(5081, "host", { Origin: "https://example.com" });
     check("browsers refused", fromPage === 403, `with an origin ${fromPage}`);
 
     // Ten Connections An Address, The Eleventh Turned Away
     const hosts = [];
     for (let index = 0; index < 10; index++) hosts.push(await connect(5081, "host"));
-    const eleventh = await status(5081, "host", { "LetsControl-Version": "1.0.0" });
+    const eleventh = await status(5081, "host");
     for (const each of hosts) each.socket.close();
     await Promise.all(hosts.map((each) => each.closed));
     await wait(300);
-    const afterwards = await status(5081, "host", { "LetsControl-Version": "1.0.0" });
+    const afterwards = await status(5081, "host");
     check("connections per address", eleventh === 429 && afterwards === 101, `eleventh ${eleventh}, after closing ${afterwards}`);
 
     // Signaling Is Small, A Pipe For Data Is Cut Off
@@ -126,8 +165,10 @@ try {
     const cut = (await closedSoon(piped.host)) && (await closedSoon(piped.viewer));
     check("forwarding capped", cut && received <= 256 * 1024, `${Math.round(received / 1024)} KB passed before both closed`);
     const large = await pair(5081);
-    large.host.socket.send(new Uint8Array(70 * 1024));
-    check("one message over 64 KB cut off", (await closedSoon(large.host)) && (await closedSoon(large.viewer)));
+    large.host.socket.send(new Uint8Array(64 * 1024));
+    const whole = (await large.viewer.next()).byteLength;
+    large.host.socket.send(new Uint8Array(64 * 1024 + 1));
+    check("64 KB passes, a byte more cut off", whole === 64 * 1024 && (await closedSoon(large.host)) && (await closedSoon(large.viewer)), `${whole} bytes passed`);
 
     // Back After A Network Change, By An Id Both Know
     const id = "ab".repeat(32);
@@ -140,19 +181,49 @@ try {
     check("resume pairs two by id", metLeft.peer === true && metRight.peer === true && resumed === "7,7", `forwarded ${resumed}`);
     left.socket.close();
     check("either leaving ends a resume", await closedSoon(right));
-    const short = await status(5081, "resume/abc", { "LetsControl-Version": "1.0.0" });
-    const upper = await status(5081, `resume/${"AB".repeat(32)}`, { "LetsControl-Version": "1.0.0" });
-    check("resume refuses other ids", short === 404 && upper === 404, `short ${short}, upper case ${upper}`);
-} finally {
-    relay.kill();
-}
+    const short = await status(5081, "resume/abc");
+    const upper = await status(5081, `resume/${"AB".repeat(32)}`);
+    const unknown = await status(5081, `resume/${id}/viewer`);
+    check("resume refuses other ids and sides", short === 404 && upper === 404 && unknown === 404, `short ${short}, upper case ${upper}, side ${unknown}`);
 
-// Every Older App Updates First, However Small The Change
-const gated = await start(5082, ["--Update:Latest=1.0.1"]);
-try {
+    // A Sharer Pairs Only With A Helper, Stale Tries Replaced
+    const sided = "cd".repeat(32);
+    const stale = await connect(5081, `resume/${sided}/sharer`);
+    await wait(100);
+    const fresh = await connect(5081, `resume/${sided}/sharer`);
+    const staleDropped = (await closedSoon(stale, 3000)) && (await nothingFor(stale, 10));
+    const helper = await connect(5081, `resume/${sided}/helper`);
+    const metFresh = JSON.parse(await fresh.next());
+    const metHelper = JSON.parse(await helper.next());
+    helper.socket.send(new Uint8Array([9]));
+    const sidedBytes = bytes(await fresh.next());
+    check("resume pairs a sharer only with a helper", staleDropped && metFresh.peer === true && metHelper.peer === true && sidedBytes === "9", `stale dropped ${staleDropped}, forwarded ${sidedBytes}`);
+    helper.socket.close();
+    await closedSoon(fresh);
+
+    // A Partner Gone At Once Never Leaves The First Waiting
+    const lone = "ef".repeat(32);
+    const waiter = await connect(5081, `resume/${lone}`);
+    await wait(100);
+    const gone = await bare(5081, `resume/${lone}`);
+    gone.socket.destroy();
+    check("a resume whose partner died frees the first", await closedSoon(waiter, 3000));
+
+    // A Close Never Answered Is Cut Off After 5 S
+    const silent = await bare(5081, "host");
+    while (frames(silent.received).length < 1) await wait(20);
+    const silentViewer = await connect(5081, `join/${JSON.parse(frames(silent.received)[0].text).room}`);
+    await silentViewer.next();
+    silentViewer.socket.close();
+    while (!frames(silent.received).some((frame) => frame.opcode === 8)) await wait(20);
+    const closeSent = Date.now();
+    const grace = (await silent.ended) - closeSent;
+    check("an unanswered close cut off after 5 s", grace > 4000 && grace < 7000, `${grace} ms`);
+
+    // Every Older App Updates First, However Small The Change
     const answers = {};
     for (const version of [null, "1.0.0", "1.0", "1.0.1", "1.0.1.0", "2.0"]) {
-        answers[version ?? "none"] = await status(5082, "host", version ? { "LetsControl-Version": version } : {});
+        answers[version ?? "none"] = await status(5082, "host", { "LetsControl-Version": version });
     }
     check(
         "versions below the newest refused",
@@ -160,12 +231,47 @@ try {
         JSON.stringify(answers)
     );
 
-    // Ten Joins A Minute From One Address, Then 429
+    // A Running Session Resumes Across A Release
+    const oldResume = await status(5082, `resume/${"12".repeat(32)}`, { "LetsControl-Version": "1.0.0" });
+    const sidedResume = await status(5082, `resume/${"34".repeat(32)}/helper`, { "LetsControl-Version": null });
+    check("resume passes the version gate", oldResume === 101 && sidedResume === 101, `1.0.0 ${oldResume}, no version ${sidedResume}`);
+
+    // Refused Requests Spend Nothing, Then Ten Joins A Minute
+    const refused = [];
+    for (let index = 0; index < 10; index++) refused.push(await fetch("http://localhost:5082/join/100").then((reply) => reply.status));
+    for (let index = 0; index < 10; index++) refused.push(await status(5082, "join/100", { Origin: "https://example.com", "LetsControl-Version": "1.0.1" }));
     const joins = [];
     for (let index = 0; index < 11; index++) joins.push(await status(5082, "join/100", { "LetsControl-Version": "1.0.1" }));
+    check("refused requests spend no joins", refused.slice(0, 10).every((each) => each === 400) && refused.slice(10).every((each) => each === 403), refused.join(" "));
     check("joins limited per minute", joins.slice(0, 10).every((each) => each === 404) && joins[10] === 429, joins.join(" "));
+    const resumeAfter = await status(5082, `resume/${"56".repeat(32)}`, { "LetsControl-Version": "1.0.1" });
+    check("resume has its own limit", resumeAfter === 101, `after the joins ran out ${resumeAfter}`);
+
+    // A Cap On Every Connection, So The Relay Refuses Cleanly
+    const capped = [];
+    for (let index = 0; index < 3; index++) capped.push(await connect(5083, "host"));
+    const fourth = await status(5083, "host");
+
+    // TURN Passwords Signed For 12 H, Named At Random
+    const [stun, turn] = JSON.parse(await capped[0].next()).ice;
+    const [expiry, random] = turn.username.split(":");
+    const hours = (expiry - Date.now() / 1000) / 3600;
+    const signed = createHmac("sha1", "secret").update(turn.username).digest("base64");
+    check(
+        "turn credentials",
+        stun.urls === "stun:stun.example.com" && !stun.username && turn.urls === "turn:turn.example.com" && /^[0-9a-f]{32}$/.test(random) && hours > 11.9 && hours <= 12 && turn.credential === signed,
+        `${turn.username}, ${hours.toFixed(2)} h`
+    );
+    capped[0].socket.close();
+    await capped[0].closed;
+    await wait(300);
+    const fifth = await status(5083, "host");
+    for (const each of capped) each.socket.close();
+    check("connections capped in all", fourth === 503 && fifth === 101, `fourth ${fourth}, after one closed ${fifth}`);
+} catch (error) {
+    check("ran to the end", false, error.message);
 } finally {
-    gated.relay.kill();
+    for (const relay of relays) relay.kill();
 }
 
 console.log(`${results.filter((each) => each.startsWith("PASS")).length} of ${results.length} passed`);

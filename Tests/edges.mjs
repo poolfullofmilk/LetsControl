@@ -43,7 +43,7 @@ const poll = async (read, limit = 10) => {
 };
 
 // Windows Calls Through Hidden PowerShell, Per Monitor Aware
-const definition = `[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v); [DllImport("user32.dll")] public static extern bool GetCursorPos(out System.Drawing.Point p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.UIntPtr e); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h); public delegate bool EnumProc(System.IntPtr w, System.IntPtr s); [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc c, System.IntPtr s); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint p); public struct R { public int Left, Top, Right, Bottom; } [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr w, out R r); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w); [DllImport("user32.dll")] public static extern System.IntPtr GetWindowLongPtrW(System.IntPtr w, int i); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr w, System.Text.StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr w, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e); [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(System.Drawing.Point p); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr w, uint f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr p, System.IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b); [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern System.IntPtr SendTextW(System.IntPtr w, uint m, System.IntPtr a, System.Text.StringBuilder b); [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern System.IntPtr SetTextW(System.IntPtr w, uint m, System.IntPtr a, string b);`;
+const definition = `[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr v); [DllImport("user32.dll")] public static extern bool GetCursorPos(out System.Drawing.Point p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.UIntPtr e); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c); [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr h, int x, int y, int w, int t, bool r); [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr a, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h); public delegate bool EnumProc(System.IntPtr w, System.IntPtr s); [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc c, System.IntPtr s); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint p); public struct R { public int Left, Top, Right, Bottom; } [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr w, out R r); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr w); [DllImport("user32.dll")] public static extern System.IntPtr GetWindowLongPtrW(System.IntPtr w, int i); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr w, System.Text.StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr w, System.Text.StringBuilder s, int n); [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e); [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(System.Drawing.Point p); [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr w, uint f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr p, System.IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b); [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern System.IntPtr SendTextW(System.IntPtr w, uint m, System.IntPtr a, System.Text.StringBuilder b); [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern System.IntPtr SetTextW(System.IntPtr w, uint m, System.IntPtr a, string b);`;
 const inline = `Add-Type -Namespace E -Name U -MemberDefinition '${definition}' -ReferencedAssemblies System.Drawing`;
 const awareness = `; [E.U]::SetProcessDpiAwarenessContext([System.IntPtr](-4)) | Out-Null; `;
 
@@ -111,6 +111,11 @@ const killRenderer = (letter) => ps(`Get-CimInstance Win32_Process -Filter "Name
 const mainWindow = (letter) => ps(`(Get-Process -Id ${sandboxProcess(letter)}).MainWindowHandle`);
 const minimised = (letter) => ps(`[E.U]::IsIconic([System.IntPtr]${mainWindow(letter)})`) === "True";
 const minimise = (letter) => ps(`[E.U]::ShowWindow([System.IntPtr]${mainWindow(letter)}, 6) | Out-Null`);
+const restore = (letter) => ps(`[E.U]::ShowWindow([System.IntPtr]${mainWindow(letter)}, 9) | Out-Null`);
+const windowRect = (letter) => ps(`$r = New-Object E.U+R; [E.U]::GetWindowRect([System.IntPtr]${mainWindow(letter)}, [ref]$r) | Out-Null; "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"`).split(",").map(Number);
+// Above Every Window Or Back Among Them, Never Taking Focus
+const keepOnTop = (letter, onTop) => ps(`[E.U]::SetWindowPos([System.IntPtr]${mainWindow(letter)}, [System.IntPtr](${onTop ? -1 : -2}), 0, 0, 0, 0, 0x13) | Out-Null`);
+const moveWindow = (letter, [left, top, right, bottom]) => ps(`[E.U]::MoveWindow([System.IntPtr]${mainWindow(letter)}, ${left}, ${top}, ${right - left}, ${bottom - top}, $true) | Out-Null`);
 
 // Every Window The Sharer's App Owns, Hidden Ones Too
 const sharerWindows = () => {
@@ -273,7 +278,7 @@ const framesFlow = async (read = frames, limit = 8) => {
 
 // The Newest Log Of A Sandbox
 const logOf = (letter) => {
-    const logs = path.join(work, `sandbox-${letter}`, "Documents", "LetsControl Debug", "Logs");
+    const logs = path.join(work, `sandbox-${letter}`, "LocalAppData", "LetsControl Debug", "Logs");
     return fs.readFileSync(path.join(logs, fs.readdirSync(logs).sort().at(-1)), "utf8");
 };
 const sharerLog = () => logOf("a");
@@ -813,6 +818,46 @@ const groups = [
             await shift("keyUp");
             check("a held key let go when the helper leaves its window", heldBlur && releasedBlur, `held ${heldBlur}, released ${releasedBlur}`);
 
+            // A Key Let Go Over LetsControl Itself Still Lets Go
+            const ownPlace = windowRect("a");
+            // Read Before The Window, Also Named LetsControl, Comes Back
+            const pauseSpot = barButton("Pause");
+            const barPlace = barWindow();
+            await helper.evaluate(`document.querySelector(".remote").focus()`);
+            await shift("rawKeyDown");
+            const heldOwn = await poll(shiftDown, 3);
+            // Their Input Rests, Then A Real Click Brings It Forward
+            await wait(1200);
+            restore("a");
+            keepOnTop("a", true);
+            const [ownLeft, ownTop, ownRight, ownBottom] = windowRect("a");
+            // Clicked Where It Shows, Other Windows May Cover Part
+            const ownSpots = [0.2, 0.4, 0.6, 0.8].flatMap((across) => [0.1, 0.5, 0.9].map((down) => [ownLeft + (ownRight - ownLeft) * across, ownTop + (ownBottom - ownTop) * down]));
+            const ownHandle = mainWindow("a");
+            const shown = ownSpots.find(([x, y]) => ps(`[int64][E.U]::GetAncestor([E.U]::WindowFromPoint((New-Object System.Drawing.Point(${Math.round(x)}, ${Math.round(y)}))), 2)`) === ownHandle);
+            if (!shown) {
+                await shift("keyUp");
+                throw new Error("LetsControl is covered everywhere, nothing clicked");
+            }
+            click(shown[0], shown[1]);
+            // The Sharer's Own Click Holds Them A Second
+            await wait(1300);
+            await shift("keyUp");
+            const releasedOwn = await poll(() => !shiftDown(), 3);
+            check("a key let go over LetsControl itself is let go", heldOwn && releasedOwn, `held ${heldOwn}, released ${releasedOwn}`);
+
+            // Their Click Through The Bar Never Reaches LetsControl Beneath
+            moveWindow("a", [barPlace.left, barPlace.top, barPlace.left + Math.max(960, barPlace.width), barPlace.top + 600]);
+            await wait(1200);
+            const ownFrom = sharerLog().length;
+            await clickThrough(pauseSpot.x, pauseSpot.y);
+            const refusedOwn = await logged("a", ownFrom, "Refused Their down On LetsControl Itself", 5);
+            moveWindow("a", ownPlace);
+            keepOnTop("a", false);
+            minimise("a");
+            const barUntouched = !!(await poll(() => !!barButton("Pause"), 3));
+            check("their click through the bar never reaches LetsControl beneath", refusedOwn && barUntouched, `refused ${refusedOwn}, bar untouched ${barUntouched}`);
+
             // The Sharer's Own Mouse Comes First
             sharerTouch();
             await pointAt(0.25, 0.25);
@@ -871,10 +916,25 @@ const groups = [
             const given = await toast(helper, "They gave you control", 10);
             const inControl = await chipIs("In Control");
             await poll(() => !!barButton("Take Back Control"), 3);
+            // A Changed Label Takes No Press For Half A Second
+            await wait(700);
             clickBar("Take Back Control");
             const taken = await toast(helper, "They took back control", 10);
             const viewOnly = await chipIs("View Only");
             check("bar allow and take back by real clicks", given && inControl && taken && viewOnly, `given ${given}, taken back ${taken}`);
+
+            // A Double Click Presses Once, Never Undoing Itself
+            await wait(700);
+            const pauseButton = barButton("Pause");
+            if (windowAt(pauseButton.x, pauseButton.y) !== "LetsControl") throw new Error("the bar is not under Pause, nothing clicked");
+            ps(`[E.U]::SetCursorPos(${pauseButton.x}, ${pauseButton.y}) | Out-Null; foreach ($press in 1..2) { [E.U]::mouse_event(2, 0, 0, 0, [System.UIntPtr]::Zero); [E.U]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }`);
+            const pausedOnce = await noticeIs("paused", 10);
+            await wait(1000);
+            const stayedPaused = !!barButton("Resume") && (await notice()) === "paused";
+            await wait(700);
+            clickBar("Resume");
+            const resumedAfter = await healed(10);
+            check("a double click on the bar presses once", pausedOnce && stayedPaused && resumedAfter, `paused ${pausedOnce}, stayed paused ${stayedPaused}, resumed ${resumedAfter}`);
 
             // Nothing Moves While Texts Change, About 25 Seconds
             const layout = async () => {
@@ -945,9 +1005,10 @@ const groups = [
             await markedOnBar(moveName());
             const stayed = bar().window?.left === middle;
             clickBar(moveName());
+            // It Slides There, So Wait Until It Arrives
             const cornered = await poll(() => {
                 const now = bar().window;
-                return now && now.left !== middle ? now : null;
+                return now && now.left < screen.left + 10 ? now : null;
             }, 3);
             const savedCorner = await poll(() => saved() === true, 3);
 
@@ -1137,14 +1198,24 @@ const groups = [
             check("control changed while the link is down reaches the helper", helperHealed && told, `helper reads ${await chip()}`);
 
             // The Sharer Frozen 20 Seconds, Lost Then Back
+            await switchControl();
+            await chipIs("In Control");
             await joinSlot(2);
             const sharerFrom = sharerLog().length;
             const sharerFrozen = Date.now();
+            const catcher = catcherBox();
+            const catching = run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(tests, "Catch-Click.ps1"), "-Left", String(catcher.left), "-Top", String(catcher.top), "-Width", String(catcher.width), "-Height", String(catcher.height), "-Seconds", "40"], { windowsHide: true });
+            catching.catch(() => {});
+            await awaitWindow("LetsControl Click Test");
             const freezingSharer = freeze("a", 20);
             const lost = await noticeIs("lost", 25);
             const barTold = await logged("a", sharerFrom, "Lost The Picture's Link, Reconnecting", 15);
+
+            // Clicked While Down, It Must Never Land Once Healed
+            await clickThrough(catcher.left + catcher.width / 2, catcher.top + catcher.height / 2);
             await freezingSharer;
             const back = await healed();
+            await wait(3000);
             const barBack = await logged("a", sharerFrom, "Got The Picture's Link Back", 15);
             const flow = await framesFlow();
             const resumed = [sharerLog().slice(logs.a), helperLog().slice(logs.b)].map((each) => (each.match(/Resumed The Session/g) ?? []).length);
@@ -1154,6 +1225,8 @@ const groups = [
                 lost && barTold && back && barBack && liveAfter && flow.flowing,
                 `lost ${lost}, bar reconnecting ${barTold}, back ${back} after ${seconds(sharerFrozen)} s, bar back ${barBack}, resumed sharer ${resumed[0]} helper ${resumed[1]} times, frames ${flow.before} -> ${flow.after}`
             );
+            const caught = (await catching).stdout.trim();
+            check("a click made while the link is down never lands later", caught === "none" || caught === "", `the catcher got ${caught || "nothing"}`);
 
             // Closing While The Picture Is Down Says So At Once
             const freezingClose = freeze("a", 25);

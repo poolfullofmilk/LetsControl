@@ -21,7 +21,7 @@
         <StackPanel>
             <!-- As Wide As The Buttons, Free Space Takes The Time -->
             <DockPanel
-                Margin="0,0,0,10"
+                Margin="0,0,0,8"
                 LastChildFill="False"
                 Width="{Binding ActualWidth, ElementName=Buttons}"
             >
@@ -34,11 +34,7 @@
                     VerticalAlignment="Center"
                 />
                 <!-- Their Mode, The Chip The Helper Sees Too -->
-                <Border
-                    DockPanel.Dock="Left"
-                    Margin="10,0,0,0"
-                    Style="{StaticResource OverlayChip}"
-                >
+                <Border DockPanel.Dock="Left" Margin="8,0,0,0" Style="{StaticResource OverlayChip}">
                     <StackPanel Orientation="Horizontal">
                         <Viewbox Width="18" Height="18" VerticalAlignment="Center">
                             <Canvas Width="24" Height="24">
@@ -47,7 +43,7 @@
                         </Viewbox>
                         <TextBlock
                             x:Name="Mode"
-                            Margin="6,0,0,0"
+                            Margin="4,0,0,0"
                             FontSize="12"
                             VerticalAlignment="Center"
                             Foreground="{StaticResource TextPrimary}"
@@ -57,7 +53,7 @@
                 <Button
                     x:Name="MoveButton"
                     DockPanel.Dock="Right"
-                    Margin="6,0,0,0"
+                    Margin="4,0,0,0"
                     Style="{StaticResource IconButton}"
                     Click="OnMove"
                 >
@@ -77,7 +73,7 @@
                         </Viewbox>
                         <TextBlock
                             x:Name="Time"
-                            Margin="6,0,0,0"
+                            Margin="4,0,0,0"
                             FontSize="12"
                             VerticalAlignment="Center"
                             Foreground="{StaticResource TextPrimary}"

@@ -2,6 +2,7 @@
     x:Class="LetsControl.Desktop.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:interop="clr-namespace:LetsControl.Desktop.Interop"
     ShutdownMode="OnMainWindowClose"
 >
     <Application.Resources>
@@ -19,6 +20,15 @@
         <SolidColorBrush x:Key="ChromeSurface" Color="#141414" />
         <!-- The App's Panels, The Pill Of The Bar And Card -->
         <SolidColorBrush x:Key="RaisedSurface" Color="#2A2A2A" />
+        <!-- Tonal Blue At 20%, Like The Page's Tonal Info -->
+        <SolidColorBrush x:Key="TonalInfo" Color="#333D8BFD" />
+        <!-- Hover Shades Laid Over A Button, Named Once -->
+        <SolidColorBrush x:Key="HoverTonal" Color="#203D8BFD" />
+        <SolidColorBrush x:Key="HoverLight" Color="#4BFFFFFF" />
+        <SolidColorBrush x:Key="HoverDark" Color="#17000000" />
+        <SolidColorBrush x:Key="HoverFaint" Color="#1FFFFFFF" />
+        <!-- The Page's Ease Out, Over Overlay.Fade -->
+        <CubicEase x:Key="EaseOut" EasingMode="EaseOut" />
         <!-- The Overlays' Pill, A Panel Of The App -->
         <Style x:Key="OverlayPill" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource RaisedSurface}" />
@@ -40,13 +50,14 @@
             <Setter Property="Height" Value="24" />
             <Setter Property="Padding" Value="4,0,8,0" />
             <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Background" Value="#1FFFFFFF" />
+            <Setter Property="Background" Value="{StaticResource HoverFaint}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <!-- The App's Small Tonal Buttons, 15 Px Corners -->
+        <!-- Small Tonal Buttons, 15 Px Corners, Colours Fading -->
         <Style x:Key="BarButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource AccentLight}" />
-            <Setter Property="Background" Value="#333D8BFD" />
+            <Setter Property="Background" Value="{StaticResource TonalInfo}" />
+            <Setter Property="BorderBrush" Value="{StaticResource HoverTonal}" />
             <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Padding" Value="12,6" />
             <Setter Property="Cursor" Value="Hand" />
@@ -54,55 +65,194 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="15"
-                            Padding="{TemplateBinding Padding}"
-                        >
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="15" />
+                            <!-- Lit While It Waits For The Sharer's Answer -->
+                            <Border
+                                x:Name="Lit"
+                                Background="{StaticResource AccentLight}"
+                                CornerRadius="15"
+                                Opacity="0"
+                            />
                             <ContentPresenter
+                                x:Name="Ink"
+                                Margin="{TemplateBinding Padding}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                             />
-                        </Border>
+                            <ContentPresenter
+                                x:Name="LitInk"
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                TextElement.Foreground="{StaticResource ChromeSurface}"
+                                Opacity="0"
+                            />
+                            <!-- The Hover Shade, Laid Over Whatever Shows -->
+                            <Border
+                                x:Name="Hover"
+                                Background="{TemplateBinding BorderBrush}"
+                                CornerRadius="15"
+                                Opacity="0"
+                            />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Hover"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="1"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Hover"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="0"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Lit">
+                                <Setter
+                                    Property="BorderBrush"
+                                    Value="{StaticResource HoverLight}"
+                                />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Lit"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="1"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="LitInk"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="1"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Ink"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="0"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Lit"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="0"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="LitInk"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="0"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Ink"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="1"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#4D3D8BFD" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-        <!-- Lit While It Waits For The Sharer's Answer -->
-        <Style x:Key="LitButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
-            <Setter Property="Foreground" Value="{StaticResource ChromeSurface}" />
-            <Setter Property="Background" Value="{StaticResource AccentLight}" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#C8DEFE" />
-                </Trigger>
-            </Style.Triggers>
         </Style>
         <!-- Stopping Is Red, Like Every Removal -->
         <Style x:Key="StopButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Background" Value="{StaticResource LiveRed}" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#E0475A" />
-                </Trigger>
-            </Style.Triggers>
+            <Setter Property="BorderBrush" Value="{StaticResource HoverDark}" />
         </Style>
-        <!-- An Icon Alone, No Fill Until Hovered -->
+        <!-- An Icon Alone, No Fill Until Hovered, Never Lit -->
         <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
             <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{StaticResource HoverFaint}" />
             <Setter Property="Padding" Value="3" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#1FFFFFFF" />
-                </Trigger>
-            </Style.Triggers>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="15" />
+                            <ContentPresenter
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                            />
+                            <!-- The Hover Shade, Laid Over The Icon -->
+                            <Border
+                                x:Name="Hover"
+                                Background="{TemplateBinding BorderBrush}"
+                                CornerRadius="15"
+                                Opacity="0"
+                            />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Hover"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="1"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation
+                                                Storyboard.TargetName="Hover"
+                                                Storyboard.TargetProperty="Opacity"
+                                                To="0"
+                                                Duration="{x:Static interop:Overlay.Fade}"
+                                                EasingFunction="{StaticResource EaseOut}"
+                                            />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Application.Resources>
 </Application>

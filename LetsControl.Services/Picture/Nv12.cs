@@ -68,7 +68,7 @@ public static unsafe class Nv12
             var blue = above[0] + above[4] + below[0] + below[4];
             var green = above[1] + above[5] + below[1] + below[5];
             var red = above[2] + above[6] + below[2] + below[6];
-            chromaRow[x] = (byte)(((-26 * red - 87 * green + 112 * blue + 512) >> 10) + 128);
+            chromaRow[x] = (byte)(((-26 * red - 86 * green + 112 * blue + 512) >> 10) + 128);
             chromaRow[x + 1] = (byte)(((112 * red - 102 * green - 10 * blue + 512) >> 10) + 128);
         }
     }

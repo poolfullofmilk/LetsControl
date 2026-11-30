@@ -124,6 +124,8 @@ window.letsControlPicture = (() => {
             if (state.closed || state.switching) return;
             [state.encoder, state.switching] = [null, true];
             const next = await firstSupported(state.index + 1, state.width, state.height, state.rate);
+            // Closed Meanwhile, The Session Already Ended
+            if (state.closed) return;
             if (next >= 0) [state.index, state.quantizer, state.fellBack] = [next, encoders[next].start, performance.now()];
             else if (++state.failures >= 2) {
                 state.closed = true;
@@ -298,6 +300,7 @@ window.letsControlPicture = (() => {
     };
 
     // Helper: Frames Decoded Into A Track The Video Shows
+    const mostFrame = 32 * 1024 * 1024;
     const receive = (opened, present, refresh) => {
         opened.binaryType = "arraybuffer";
         const generator = new MediaStreamTrackGenerator({ kind: "video" });
@@ -341,6 +344,8 @@ window.letsControlPicture = (() => {
             if (typeof data === "string") {
                 try {
                     header = JSON.parse(data);
+                    // A Frame Over 32 MB Is No Frame
+                    if (!Number.isSafeInteger(header?.size) || header.size <= 0 || header.size > mostFrame) throw new RangeError();
                     [whole, length] = [new Uint8Array(header.size), 0];
                 } catch {
                     [header, whole] = [null, null];

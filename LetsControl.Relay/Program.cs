@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Sockets;
@@ -5,10 +6,20 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 
 // Pairs Two Apps By Room, Never Seeing The Secret Digits
 var builder = WebApplication.CreateBuilder(args);
+
+// Request Lines Name Rooms And Ids, So Never Logged
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    // Nothing Here Reads A Body Or Names Its Server
+    options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 0;
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -16,16 +27,11 @@ builder.Services.AddRateLimiter(options =>
     // A Join Guesses A Room, So Each Address Gets Few
     options.AddPolicy("join", context => PerAddress(context, 10));
     options.AddPolicy("host", context => PerAddress(context, 30));
+    options.AddPolicy("resume", context => PerAddress(context, 30));
 });
 
 var app = builder.Build();
-var ice = app.Configuration.GetSection("Ice");
-var relay = new Relay(
-    ice.GetSection("Urls").Get<string[]>() ?? [],
-    ice["TurnSecret"] is { Length: > 0 } secret ? Encoding.UTF8.GetBytes(secret) : null,
-    Version.TryParse(app.Configuration["Update:Latest"], out var latest) ? latest : null,
-    app.Logger
-);
+var relay = new Relay(app.Configuration, app.Logger);
 
 // Pinged Every 20 S, A Silent App Is Dropped
 app.UseWebSockets(
@@ -39,11 +45,17 @@ app.UseRateLimiter();
 app.MapGet("/", () => "LetsControl Relay");
 app.Map("/host", relay.HostAsync).RequireRateLimiting("host");
 app.Map("/join/{room}", relay.JoinAsync).RequireRateLimiting("join");
-app.Map("/resume/{id}", relay.ResumeAsync).RequireRateLimiting("join");
+app.Map("/resume/{id}/{role?}", relay.ResumeAsync).RequireRateLimiting("resume");
 app.Run();
 
 static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute)
 {
+    // Refused Anyway, So A Web Page Spends Nobody's Budget
+    if (!context.WebSockets.IsWebSocketRequest || context.Request.Headers.Origin.Count > 0)
+    {
+        return RateLimitPartition.GetNoLimiter("Refused");
+    }
+
     return RateLimitPartition.GetFixedWindowLimiter(
         Relay.AddressOf(context),
         _ => new FixedWindowRateLimiterOptions
@@ -54,7 +66,7 @@ static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute)
     );
 }
 
-internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? latest, ILogger logger)
+internal sealed class Relay
 {
     // A Code Waits This Long, Then The App Shows Another
     private static readonly TimeSpan s_waitLimit = TimeSpan.FromMinutes(30);
@@ -62,8 +74,19 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
     // The First App Back Waits This Long For The Other
     private static readonly TimeSpan s_resumeWait = TimeSpan.FromMinutes(1);
 
+    // Taken As It Gave Up, Pairing Ends In Moments
+    private static readonly TimeSpan s_pairingLimit = TimeSpan.FromSeconds(10);
+
     // An App That Never Answers A Close Is Cut Off
     private static readonly TimeSpan s_closeGrace = TimeSpan.FromSeconds(5);
+
+    // TURN Passwords Last A Working Day, Longer Than Any Session
+    private static readonly TimeSpan s_turnLifetime = TimeSpan.FromHours(12);
+
+    private static readonly byte[] s_peerMessage = JsonSerializer.SerializeToUtf8Bytes(
+        new PeerMessage(true),
+        RelayJson.Default.PeerMessage
+    );
 
     // Signaling Is A Few Kilobytes, Nothing Bigger Passes
     private const int MaxMessage = 64 * 1024;
@@ -74,16 +97,46 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
     // Ponytail: Ten Connections An Address, Raise For Shared Offices
     private const int MostConnections = 10;
 
-    // TURN Passwords Last A Working Day, Longer Than Any Session
-    private static readonly TimeSpan s_turnLifetime = TimeSpan.FromHours(12);
+    // Ponytail: 100 Waiting Resumes, Raise With The Connection Cap
+    private const int MostResumes = 100;
 
+    private readonly IConfiguration _configuration;
+    private readonly ILogger _logger;
+    private readonly string[] _iceUrls;
+    private readonly byte[]? _turnSecret;
+    private readonly IceServer[] _plainIce;
+    private readonly int _mostOpen;
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
     private readonly ConcurrentDictionary<string, Resuming> _resumes = new();
     private readonly Dictionary<string, int> _heldBy = [];
+    private int _open;
+
+    public Relay(IConfiguration configuration, ILogger logger)
+    {
+        _configuration = configuration;
+        _logger = logger;
+        _iceUrls =
+        [
+            .. configuration
+                .GetSection("Ice:Urls")
+                .GetChildren()
+                .Select(child => child.Value)
+                .OfType<string>(),
+        ];
+        _turnSecret = configuration["Ice:TurnSecret"] is { Length: > 0 } secret
+            ? Encoding.UTF8.GetBytes(secret)
+            : null;
+
+        // Without TURN The List Never Changes, So Built Once
+        _plainIce = [.. _iceUrls.Select(url => new IceServer(url))];
+
+        // Under B1's 350 WebSockets, So The Relay Refuses Cleanly
+        _mostOpen = int.TryParse(configuration["Limits:Connections"], out var most) ? most : 300;
+    }
 
     public static string AddressOf(HttpContext context)
     {
-        // An IPv6 Home Owns A Whole /64, So Prefixes Count
+        // A Tunnel Hands Out A Whole /48, So Prefixes Count
         var address = context.Connection.RemoteIpAddress;
         if (address is null)
         {
@@ -96,14 +149,14 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         }
 
         return address.AddressFamily == AddressFamily.InterNetworkV6
-            ? Convert.ToHexString(address.GetAddressBytes(), 0, 8)
+            ? Convert.ToHexString(address.GetAddressBytes(), 0, 6)
             : address.ToString();
     }
 
     public async Task HostAsync(HttpContext context)
     {
         var address = AddressOf(context);
-        if (RefusalOf(context, address) is { } refusal)
+        if (RefusalOf(context, address, true) is { } refusal)
         {
             context.Response.StatusCode = refusal;
             return;
@@ -125,7 +178,13 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             }
 
             LogRooms("Opened");
-            await SendAsync(host, new { room = id, ice = IceFor(id) });
+            await SendAsync(
+                host,
+                JsonSerializer.SerializeToUtf8Bytes(
+                    new HostMessage(id, IceFor()),
+                    RelayJson.Default.HostMessage
+                )
+            );
 
             // Unpaired After The Limit, The Code Expires
             using var expiry = new Timer(
@@ -164,7 +223,7 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
     public async Task JoinAsync(HttpContext context, string room)
     {
         var address = AddressOf(context);
-        if (RefusalOf(context, address) is { } refusal)
+        if (RefusalOf(context, address, true) is { } refusal)
         {
             context.Response.StatusCode = refusal;
             return;
@@ -184,9 +243,15 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             using var viewer = await context.WebSockets.AcceptWebSocketAsync();
 
             // The Viewer Hears First, So No Two Sends Ever Overlap
-            await SendAsync(viewer, new { ice = IceFor(room), peer = true });
+            await SendAsync(
+                viewer,
+                JsonSerializer.SerializeToUtf8Bytes(
+                    new JoinMessage(IceFor(), true),
+                    RelayJson.Default.JoinMessage
+                )
+            );
             waiting.Viewer = viewer;
-            await SendAsync(waiting.Host!, new { peer = true });
+            await SendAsync(waiting.Host!, s_peerMessage);
             await ForwardAsync(viewer, () => waiting.Host, context.RequestAborted);
         }
         catch (Exception exception) when (IsDisconnect(exception))
@@ -200,19 +265,40 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         }
     }
 
-    public async Task ResumeAsync(HttpContext context, string id)
+    public async Task ResumeAsync(HttpContext context, string id, string? role)
     {
         // Both Apps Come Back With An Id Only They Know
-        if (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower))
+        if (
+            id.Length != 64
+            || !id.All(char.IsAsciiHexDigitLower)
+            || role is not (null or "sharer" or "helper")
+        )
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
+        // Sides Pair Only With The Other, Older Apps With Anyone
+        var ownKey = role is null ? id : $"{id}/{role}";
+        var partnerKey = role switch
+        {
+            "sharer" => $"{id}/helper",
+            "helper" => $"{id}/sharer",
+            _ => id,
+        };
+
+        // A Running Session Resumes Across A Release
         var address = AddressOf(context);
-        if (RefusalOf(context, address) is { } refusal)
+        if (RefusalOf(context, address, false) is { } refusal)
         {
             context.Response.StatusCode = refusal;
+            return;
+        }
+
+        if (!_resumes.ContainsKey(partnerKey) && _resumes.Count >= MostResumes)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            Release(address);
             return;
         }
 
@@ -220,19 +306,35 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         try
         {
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            if (_resumes.TryRemove(id, out var first))
+            if (_resumes.TryRemove(partnerKey, out var first))
             {
-                // The Second Back Tells Both, So Sends Never Overlap
-                await SendAsync(socket, new { peer = true });
-                await SendAsync(first.Socket, new { peer = true });
-                first.Partner.TrySetResult(socket);
                 other = first.Socket;
-                logger.LogInformation("Resumed A Session");
+                try
+                {
+                    // The Second Back Tells Both, So Sends Never Overlap
+                    await SendAsync(socket, s_peerMessage);
+                    await SendAsync(other, s_peerMessage);
+                    first.Partner.TrySetResult(socket);
+                }
+                catch
+                {
+                    // Never Leave The First Waiting For A Failed Pairing
+                    first.Partner.TrySetCanceled();
+                    throw;
+                }
+
+                _logger.LogInformation("Resumed A Session");
             }
             else
             {
+                // A Newer Try From One Side Replaces Its Stale One
+                if (_resumes.TryRemove(ownKey, out var stale))
+                {
+                    stale.Partner.TrySetCanceled();
+                }
+
                 var mine = new Resuming(socket);
-                if (!_resumes.TryAdd(id, mine))
+                if (!_resumes.TryAdd(ownKey, mine))
                 {
                     return;
                 }
@@ -243,13 +345,14 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
                 );
                 if (
                     waited != mine.Partner.Task
-                    && _resumes.TryRemove(new KeyValuePair<string, Resuming>(id, mine))
+                    && _resumes.TryRemove(new KeyValuePair<string, Resuming>(ownKey, mine))
                 )
                 {
                     return;
                 }
 
-                other = await mine.Partner.Task;
+                // Taken Meanwhile, The Other Side's Sends Finish Soon
+                other = await mine.Partner.Task.WaitAsync(s_pairingLimit);
             }
 
             await ForwardAsync(socket, () => other, context.RequestAborted);
@@ -265,7 +368,7 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         }
     }
 
-    private int? RefusalOf(HttpContext context, string address)
+    private int? RefusalOf(HttpContext context, string address, bool gated)
     {
         // Browsers Always Send An Origin, The App Never Does
         if (!context.WebSockets.IsWebSocketRequest)
@@ -278,9 +381,10 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             return StatusCodes.Status403Forbidden;
         }
 
-        // Every Older App Updates First, However Small The Change
+        // Read Each Time, So A Newly Deployed Setting Applies
         if (
-            latest is not null
+            gated
+            && Version.TryParse(_configuration["Update:Latest"], out var latest)
             && !(
                 Version.TryParse(context.Request.Headers["LetsControl-Version"], out var version)
                 && Normal(version) >= Normal(latest)
@@ -290,22 +394,28 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             return StatusCodes.Status426UpgradeRequired;
         }
 
-        return Hold(address) ? null : StatusCodes.Status429TooManyRequests;
+        return Hold(address);
     }
 
-    private bool Hold(string address)
+    private int? Hold(string address)
     {
-        // A Few Connections Per Address, So None Fills Every Room
         lock (_heldBy)
         {
+            if (_open >= _mostOpen)
+            {
+                return StatusCodes.Status503ServiceUnavailable;
+            }
+
+            // A Few Connections Per Address, So None Fills Every Room
             var held = _heldBy.GetValueOrDefault(address);
             if (held >= MostConnections)
             {
-                return false;
+                return StatusCodes.Status429TooManyRequests;
             }
 
             _heldBy[address] = held + 1;
-            return true;
+            _open++;
+            return null;
         }
     }
 
@@ -315,6 +425,7 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         {
             if (_heldBy.TryGetValue(address, out var held))
             {
+                _open--;
                 if (held > 1)
                 {
                     _heldBy[address] = held - 1;
@@ -346,9 +457,9 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
     private void LogRooms(string change)
     {
         // Counts Only, Never A Room Or An Address
-        if (logger.IsEnabled(LogLevel.Information))
+        if (_logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation("{Change} A Room, {Count} Waiting", change, _rooms.Count);
+            _logger.LogInformation("{Change} A Room, {Count} Waiting", change, _rooms.Count);
         }
     }
 
@@ -371,27 +482,25 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         return null;
     }
 
-    private object[] IceFor(string room)
+    private IceServer[] IceFor()
     {
-        // A Shared Secret Signs Short Lived TURN Passwords, No List
-        var username = $"{DateTimeOffset.UtcNow.Add(s_turnLifetime).ToUnixTimeSeconds()}:{room}";
-        var password = turnSecret is null
-            ? null
-            : Convert.ToBase64String(
-                HMACSHA1.HashData(turnSecret, Encoding.UTF8.GetBytes(username))
-            );
+        if (_turnSecret is null)
+        {
+            return _plainIce;
+        }
+
+        // Signed Short Lived TURN Passwords, Named At Random
+        var expiry = DateTimeOffset.UtcNow.Add(s_turnLifetime).ToUnixTimeSeconds();
+        var username = $"{expiry}:{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}";
+        var password = Convert.ToBase64String(
+            HMACSHA1.HashData(_turnSecret, Encoding.UTF8.GetBytes(username))
+        );
         return
         [
-            .. iceUrls.Select(url =>
-                url.StartsWith("turn", StringComparison.OrdinalIgnoreCase) && password is not null
-                    ? (object)
-                        new
-                        {
-                            urls = url,
-                            username,
-                            credential = password,
-                        }
-                    : new { urls = url }
+            .. _iceUrls.Select(url =>
+                url.StartsWith("turn", StringComparison.OrdinalIgnoreCase)
+                    ? new IceServer(url, username, password)
+                    : new IceServer(url)
             ),
         ];
     }
@@ -402,60 +511,81 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
         CancellationToken cancellation
     )
     {
-        var buffer = new byte[MaxMessage];
         var forwarded = 0;
         while (true)
         {
-            var length = 0;
-            ValueWebSocketReceiveResult result;
-            do
+            // Waits Without A Buffer, So An Idle Link Holds None
+            var result = await from.ReceiveAsync(Memory<byte>.Empty, cancellation);
+            var buffer = ArrayPool<byte>.Shared.Rent(MaxMessage);
+            try
             {
-                if (length == buffer.Length)
+                var length = 0;
+                while (!result.EndOfMessage)
                 {
-                    // Too Big To Be Signaling, Cut Off Without A Send
+                    if (length == MaxMessage)
+                    {
+                        // Too Big To Be Signaling, Cut Off Without A Send
+                        from.Abort();
+                        return;
+                    }
+
+                    result = await from.ReceiveAsync(
+                        buffer.AsMemory(length, MaxMessage - length),
+                        cancellation
+                    );
+                    length += result.Count;
+                }
+
+                // Answered, So The App's Own Close Completes Cleanly
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    if (from.State == WebSocketState.CloseReceived)
+                    {
+                        await from.CloseOutputAsync(
+                            WebSocketCloseStatus.NormalClosure,
+                            null,
+                            default
+                        );
+                    }
+
+                    return;
+                }
+
+                // Apps Only Send Sealed Binary Messages, And Only Once Paired
+                if (
+                    result.MessageType != WebSocketMessageType.Binary
+                    || to() is not { State: WebSocketState.Open } peer
+                )
+                {
+                    return;
+                }
+
+                // A Relay For Signaling, Never A Free Pipe For Data
+                forwarded += length;
+                if (forwarded > MostForwarded)
+                {
                     from.Abort();
                     return;
                 }
 
-                result = await from.ReceiveAsync(buffer.AsMemory(length), cancellation);
-                length += result.Count;
-            } while (!result.EndOfMessage && result.MessageType != WebSocketMessageType.Close);
-
-            // Apps Only Send Sealed Binary Messages, And Only Once Paired
-            if (
-                result.MessageType != WebSocketMessageType.Binary
-                || to() is not { State: WebSocketState.Open } peer
-            )
-            {
-                return;
+                // Never The Sender's Token, Its Last Word Still Arrives
+                await peer.SendAsync(
+                    buffer.AsMemory(0, length),
+                    WebSocketMessageType.Binary,
+                    true,
+                    default
+                );
             }
-
-            // A Relay For Signaling, Never A Free Pipe For Data
-            forwarded += length;
-            if (forwarded > MostForwarded)
+            finally
             {
-                from.Abort();
-                return;
+                ArrayPool<byte>.Shared.Return(buffer);
             }
-
-            // Never The Sender's Token, Its Last Word Still Arrives
-            await peer.SendAsync(
-                buffer.AsMemory(0, length),
-                WebSocketMessageType.Binary,
-                true,
-                default
-            );
         }
     }
 
-    private static async Task SendAsync(WebSocket socket, object message)
+    private static async Task SendAsync(WebSocket socket, byte[] message)
     {
-        await socket.SendAsync(
-            JsonSerializer.SerializeToUtf8Bytes(message),
-            WebSocketMessageType.Text,
-            true,
-            default
-        );
+        await socket.SendAsync(message, WebSocketMessageType.Text, true, default);
     }
 
     private static async Task EndAsync(WebSocket? socket, string reason = "Ended")
@@ -498,7 +628,8 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             is WebSocketException
                 or IOException
                 or OperationCanceledException
-                or ObjectDisposedException;
+                or ObjectDisposedException
+                or TimeoutException;
     }
 
     private sealed class Room
@@ -518,3 +649,20 @@ internal sealed class Relay(string[] iceUrls, byte[]? turnSecret, Version? lates
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }
+
+internal sealed record IceServer(string Urls, string? Username = null, string? Credential = null);
+
+internal sealed record HostMessage(string Room, IceServer[] Ice);
+
+internal sealed record JoinMessage(IceServer[] Ice, bool Peer);
+
+internal sealed record PeerMessage(bool Peer);
+
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+)]
+[JsonSerializable(typeof(HostMessage))]
+[JsonSerializable(typeof(JoinMessage))]
+[JsonSerializable(typeof(PeerMessage))]
+internal sealed partial class RelayJson : JsonSerializerContext;

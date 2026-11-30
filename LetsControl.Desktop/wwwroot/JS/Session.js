@@ -24,6 +24,14 @@
     let watch = null;
     let below = 0;
     let above = 0;
+    let sharer = false;
+
+    // A Late Handler Of An Old Session Does Nothing
+    let session = 0;
+    const current = (handler) => {
+        const own = session;
+        return (...values) => own === session && handler(...values);
+    };
 
     const tell = (method, ...values) => app?.invokeMethodAsync(method, ...values).catch(() => {});
     const signal = (message) => tell("OnSignal", JSON.stringify(message));
@@ -56,7 +64,12 @@
         box.toggleAttribute("data-paused", paused);
         const state = lost ? "lost" : paused ? "paused" : notice;
         if (state) box.dataset.notice = state;
-        else delete box.dataset.notice;
+        else if (box.dataset.notice) {
+            // Cleared, Its Words Stay While It Fades
+            box.dataset.leaving = box.dataset.notice;
+            delete box.dataset.notice;
+            setTimeout(() => box.dataset.notice || delete box.dataset.leaving, 150);
+        }
         drawCursor();
 
         // Paused Or Reconnecting, Their Own Keys Stay Theirs
@@ -76,6 +89,7 @@
     const end = (reason) => {
         if (ended) return;
         ended = true;
+        session++;
         clearInterval(watch);
         detachInput();
         sending?.close();
@@ -103,14 +117,17 @@
         await connection.setLocalDescription({ type: description.type, sdp: stereo(description.sdp) });
     };
 
-    const open = (dotnet, ice) => {
-        [app, ended, control, paused, notice, lost, slow, held, presented, signals, sent, newest, counted, below, above] = [dotnet, false, false, false, null, false, false, false, false, Promise.resolve(), 0, 0, null, 0, 0];
+    const open = (dotnet, ice, isSharer) => {
+        session++;
+        [app, ended, sharer, control, paused, notice, lost, slow, held, presented, signals, sent, newest, counted, below, above] = [dotnet, false, isSharer, false, false, null, false, false, false, false, Promise.resolve(), 0, 0, null, 0, 0];
         [cursor, cursorNewest, soundTime, muted] = [{ shown: false }, 0, 0, false];
         delivered.clear();
-        connection = new RTCPeerConnection({ iceServers: JSON.parse(ice), bundlePolicy: "max-bundle" });
-        connection.onicecandidate = ({ candidate }) => candidate && signal({ candidate: candidate.toJSON() });
-        connection.onconnectionstatechange = () => {
-            const state = connection?.connectionState;
+        theirShapes.clear();
+        const opened = new RTCPeerConnection({ iceServers: JSON.parse(ice), bundlePolicy: "max-bundle" });
+        connection = opened;
+        connection.onicecandidate = current(({ candidate }) => candidate && signal({ candidate: candidate.toJSON() }));
+        connection.onconnectionstatechange = current(() => {
+            const state = opened.connectionState;
             if (state === "connected") tell("OnConnected");
             // Quiet Links Let Go Of Keys, Failed Ones Resume
             if (state === "disconnected" && sending) tell("OnDropped");
@@ -118,7 +135,7 @@
             if (state === "closed") end("lost");
             lost = state === "disconnected" || state === "failed";
             show();
-        };
+        });
     };
 
     // Three Slow Seconds Show, Three Fine Ones Clear It
@@ -141,8 +158,13 @@
     let movesCount = 0;
     let refreshedAt = 0;
 
+    // Only These Kinds Reach The App, Each Under 16 KB
+    const inputKinds = ["move", "point", "down", "up", "wheel", "key", "text", "ask"];
+    const mostInput = 16 * 1024;
+
     // No Late Move Undoes A Newer One, No Flood Lands
     const receive = ({ data }) => {
+        if (typeof data !== "string" || data.length > mostInput) return;
         const message = parse(data);
         if (!message) return;
         if (message.kind === "bye") return void end("bye");
@@ -152,25 +174,29 @@
             refreshedAt = now;
             return void sending?.refresh();
         }
-        if (Number.isFinite(message.n)) {
-            if ((message.kind === "move" || message.kind === "point") && message.n < newest) return;
-            newest = Math.max(newest, message.n);
-        }
+        if (!inputKinds.includes(message.kind)) return;
+        const pointing = message.kind === "move" || message.kind === "point";
+        if (pointing && Number.isFinite(message.n) && message.n < newest) return;
 
-        // Moves At Most 500 A Second, Hidden Pages Delay Timers
-        if (message.kind === "move" || message.kind === "point") {
+        // Moves 500 A Second, Everything Else 200, Counted Not Timed
+        if (pointing) {
             if (now - movesStart > 1000) [movesStart, movesCount] = [now, 0];
-            if (++movesCount <= 500) forward(data);
-            return;
+            if (++movesCount > 500) return;
+        } else {
+            if (now - windowStart > 1000) [windowStart, windowCount] = [now, 0];
+            if (++windowCount > 200) return;
         }
 
-        // Everything Else At Most 200 A Second
-        if (now - windowStart > 1000) [windowStart, windowCount] = [now, 0];
-        if (++windowCount <= 200) forward(data);
+        // Only What Was Passed On Counts As Applied
+        if (Number.isFinite(message.n)) newest = Math.max(newest, message.n);
+        forward(JSON.stringify(message));
     };
 
     // Their Cursor, Sent Apart From The Picture, Drawn Here
     const shapes = new Map();
+    const theirShapes = new Map();
+    const mostShapes = 64;
+    const shapeUrl = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
     const delivered = new Set();
     let cursor = { shown: false };
     let cursorSent = 0;
@@ -181,10 +207,10 @@
         const image = document.querySelector(".remote-cursor");
         if (!video || !image) return;
         const box = video.parentElement;
-        const shape = shapes.get(cursor.shape);
+        const shape = theirShapes.get(cursor.shape);
         // In Control Their Own Moving Pointer Is The Cursor
         const own = control && performance.now() - ownMovedAt < 300;
-        box.style.cursor = control && shape ? `url(${shape.url}) ${shape.x} ${shape.y}, default` : "";
+        box.style.cursor = control && shape ? `url("${shape.url}") ${shape.x} ${shape.y}, default` : "";
         if (!cursor.shown || !shape || !video.videoWidth || own || paused || lost) return void (image.hidden = true);
         const bounds = video.getBoundingClientRect();
         const ratio = video.videoWidth / video.videoHeight;
@@ -199,9 +225,13 @@
         image.style.top = `${top + cursor.y * height - shape.y * scale}px`;
         image.hidden = false;
     };
+    // A Shape Is A PNG, Hotspot And Size Only
+    const isShape = (message) => typeof message.url === "string" && message.url.length <= 65536 && shapeUrl.test(message.url) && [message.x, message.y, message.width, message.height].every((value) => Number.isInteger(value) && value >= 0 && value <= 256);
     const hearCursor = (message) => {
-        if (message?.kind === "shape" && typeof message.url === "string" && message.url.startsWith("data:image/png;base64,")) {
-            shapes.set(message.id, message);
+        if (message?.kind === "shape") {
+            if (!isShape(message)) return;
+            if (theirShapes.size >= mostShapes) theirShapes.clear();
+            theirShapes.set(message.id, { url: message.url, x: message.x, y: message.y, width: message.width, height: message.height });
             return void drawCursor();
         }
         if (message?.kind !== "cursor" || !(message.n > cursorNewest)) return;
@@ -231,7 +261,8 @@
         let last = { x: 0.5, y: 0.5 };
         let moved = null;
         let frame = 0;
-        const allowed = () => control && !paused;
+        // Nothing Queues While The Link Is Down
+        const allowed = () => control && !paused && !lost;
         const numbered = (message) => ({ ...message, n: ++sent });
         const place = (event) => {
             // The Picture Keeps Its Shape, Bars Beside It Are Edges
@@ -249,7 +280,7 @@
         const flush = () => {
             frame = 0;
             // Watching Only, Their Pointer Shows There As A Dot
-            if (moved && !paused) move(numbered({ kind: control ? "move" : "point", ...moved }));
+            if (moved && !paused && !lost) move(numbered({ kind: control ? "move" : "point", ...moved }));
             moved = null;
         };
         const release = () => {
@@ -314,8 +345,16 @@
         };
         for (const [type, listener] of Object.entries(listeners)) box.addEventListener(type, listener, { passive: false });
         box.focus();
+
+        // In Control, A Click Anywhere Else Gives The Keyboard Back
+        const keepKeys = () =>
+            setTimeout(() => {
+                if (control && !ended && document.activeElement !== box && !document.querySelector(".mud-dialog, .mud-popover-open:not(.mud-tooltip)")) box.focus();
+            });
+        document.addEventListener("pointerup", keepKeys);
         detachInput = () => {
             cancelAnimationFrame(frame);
+            document.removeEventListener("pointerup", keepKeys);
             for (const [type, listener] of Object.entries(listeners)) box.removeEventListener(type, listener);
             pressKey = () => {};
             detachInput = () => {};
@@ -343,6 +382,7 @@
 
         // Sharer: Each Shape Once, Before The First Move Wearing It
         if (data.startsWith("shape:")) {
+            if (shapes.size >= mostShapes) shapes.clear();
             const shape = parse(data.slice(6));
             if (shape) shapes.set(shape.id, { kind: "shape", ...shape });
             return;
@@ -360,24 +400,32 @@
     window.letsControl = {
         // Sharer: The App Captures, The Page Offers It Once Allowed
         share: async (dotnet, ice, width, height) => {
-            open(dotnet, ice);
-            sending = await picture.send(connection, width, height, () => tell("OnPictureLost"));
-            if (!sending) {
+            open(dotnet, ice, true);
+            const own = session;
+            const made = await picture.send(connection, width, height, current(() => tell("OnPictureLost")));
+            // Stopped While The Encoder Was Chosen, Nothing Opens
+            if (own !== session) {
+                made?.close();
+                return false;
+            }
+            if (!made) {
                 end("stopped");
                 return false;
             }
 
-            sending.channel.onclose = () => end("closed");
+            sending = made;
+            sending.channel.onclose = current(() => end("closed"));
             // A Sound Track Rides Along, Silent Until Turned On
             const generator = new MediaStreamTrackGenerator({ kind: "audio" });
             soundWriter = generator.writable.getWriter();
             connection.addTransceiver(generator, { direction: "sendonly" });
             channel = connection.createDataChannel("input");
             pointer = connection.createDataChannel("pointer", { ordered: false, maxRetransmits: 0 });
-            channel.onmessage = receive;
-            pointer.onmessage = receive;
-            channel.onclose = () => end("closed");
+            channel.onmessage = current(receive);
+            pointer.onmessage = current(receive);
+            channel.onclose = current(() => end("closed"));
             await describe();
+            if (own !== session) return false;
             signal({ description: connection.localDescription.toJSON() });
             watch = setInterval(watchLink, 1000);
             return true;
@@ -409,14 +457,17 @@
         },
 
         // Sharer: A Fresh Path After The Network Changed
-        restart: async () => {
-            try {
-                connection?.restartIce();
-                if (connection) await describe();
-                if (connection) signal({ description: connection.localDescription.toJSON() });
-            } catch {
-                // The Next Failure Tries Again
-            }
+        restart: () => {
+            // In The Signal Queue, So No Offer Crosses An Answer
+            const again = current(async () => {
+                if (!connection) return;
+                connection.restartIce();
+                await describe();
+                signal({ description: connection.localDescription.toJSON() });
+            });
+            // A Failed Restart Waits For The Next Failure
+            signals = signals.then(again).catch(() => {});
+            return signals;
         },
 
         // Both: Whether Their Picture Flows Now, After A Resume
@@ -424,30 +475,30 @@
 
         // Helper: The Offered Screen, Shown As Soon As It Arrives
         view: (dotnet, ice, allowed) => {
-            open(dotnet, ice);
+            open(dotnet, ice, false);
             control = allowed;
-            // Their Sound Plays Here, Muted At A Press
-            connection.ontrack = ({ track }) => {
+            // Their Sound Plays Here, One Speaker The Mute Always Reaches
+            connection.ontrack = current(({ track }) => {
                 if (track.kind !== "audio") return;
-                speaker = new Audio();
+                speaker ??= new Audio();
                 speaker.srcObject = new MediaStream([track]);
                 speaker.muted = muted;
                 speaker.play().catch(() => {});
-            };
-            connection.ondatachannel = ({ channel: opened }) => {
+            });
+            connection.ondatachannel = current(({ channel: opened }) => {
                 if (opened.label === "pointer") {
                     pointer = opened;
-                    pointer.onmessage = ({ data }) => hearCursor(parse(data));
+                    pointer.onmessage = current(({ data }) => hearCursor(parse(data)));
                     return;
                 }
                 if (opened.label === "picture") {
                     receiving = picture.receive(opened, present, () => say({ kind: "refresh" }));
-                    opened.onclose = () => end("closed");
+                    opened.onclose = current(() => end("closed"));
                     return;
                 }
 
                 channel = opened;
-                channel.onmessage = ({ data }) => {
+                channel.onmessage = current(({ data }) => {
                     const message = parse(data);
                     if (message?.kind === "bye") end(message.reason === "unanswered" ? "unanswered" : "bye");
                     if (message?.kind === "control") tell("OnControl", (control = message.allowed === true));
@@ -459,35 +510,37 @@
                         if (sound !== (message.sound === true)) tell("OnSound", (sound = message.sound === true));
                         show();
                     }
-                };
-                channel.onclose = () => end("closed");
-            };
+                });
+                channel.onclose = current(() => end("closed"));
+            });
         },
 
         // Signals Apply In Order, An Answer Never Before Its Offer
         signal: (json) => {
-            signals = signals
-                .then(async () => {
-                    const { description, candidate } = JSON.parse(json);
-                    if (!connection) return;
-                    if (description) {
-                        await connection.setRemoteDescription(description);
-                        if (description.type === "offer") {
-                            await describe();
-                            signal({ description: connection.localDescription.toJSON() });
-                        }
-                    } else if (candidate) {
-                        await connection.addIceCandidate(candidate);
+            const apply = current(async () => {
+                const { description, candidate } = parse(json) ?? {};
+                if (!connection) return;
+                if (description) {
+                    // Only The Sharer Offers, Only The Helper Answers
+                    if (description.type !== (sharer ? "answer" : "offer")) return;
+                    await connection.setRemoteDescription(description);
+                    if (description.type === "offer") {
+                        await describe();
+                        signal({ description: connection.localDescription.toJSON() });
                     }
-                })
-                .catch(() => end("lost"));
+                } else if (candidate) {
+                    // A Stale Candidate After A Restart Costs Nothing
+                    await connection.addIceCandidate(candidate).catch(() => {});
+                }
+            });
+            signals = signals.then(apply).catch(current(() => end("lost")));
         },
 
         // Sharer: Tells The Helper Whether Their Input Counts Now
         setControl: (allowed) => say({ kind: "control", allowed }),
 
         // Helper: Typed On Their PC As Characters, Whatever Their Layout
-        typeText: (text) => control && !paused && say({ kind: "text", text }),
+        typeText: (text) => control && !paused && !lost && say({ kind: "text", text }),
 
         // Helper: A Key The App Caught Before Windows Could
         key: (code, down) => pressKey(code, down),

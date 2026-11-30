@@ -46,7 +46,7 @@ const pointAt = async (shareX, shareY) => {
 
 // The Monitor The Sharer Shares, From Its Log
 const sharedScreen = () => {
-    const logs = path.join(os.tmpdir(), "LetsControl Tests", "sandbox-a", "Documents", "LetsControl Debug", "Logs");
+    const logs = path.join(os.tmpdir(), "LetsControl Tests", "sandbox-a", "LocalAppData", "LetsControl Debug", "Logs");
     const newest = fs.readdirSync(logs).sort().at(-1);
     const line = fs.readFileSync(path.join(logs, newest), "utf8").split(/\r?\n/).filter((each) => each.includes("Shared Screen:")).at(-1);
     const [, left, top, width, height] = line.match(/Left = (-?\d+), Top = (-?\d+), Width = (\d+), Height = (\d+)/).map(Number);
@@ -95,6 +95,7 @@ const started = Date.now();
 await enter(third);
 await asked();
 const askedAfter = Date.now() - started;
+const emphasis = await sharer.evaluate(`[...document.querySelectorAll(".mud-dialog button")].map((each) => each.innerText.trim() + (each.className.includes("filled-info") ? " coloured" : "")).join(", ")`);
 await sharer.clickText(".mud-dialog button", "View Only");
 const answered = Date.now();
 await live();
@@ -106,8 +107,7 @@ const chip = await helper.evaluate(`document.querySelector(".header-row .mud-chi
 const beforeView = cursor();
 await pointAt(0.3, 0.3);
 check("view only blocks input", cursor() === beforeView && chip === "View Only", `chip ${chip}, cursor ${beforeView} -> ${cursor()}`);
-const notices = ps(`Get-Process msedgewebview2 | ForEach-Object { $_.MainWindowTitle } | Where-Object { $_ -like '*sharing your screen*' }`);
-check("chromium notice hidden", notices === "", notices);
+check("view only is the coloured choice", emphasis.includes("View Only coloured") && !emphasis.includes("Allow Control coloured"), emphasis);
 check("code to live", true, `asked ${askedAfter} ms after Connect, picture ${liveAfter} ms after the answer`);
 await wait(3000);
 check("sharer stats", true, JSON.stringify(await sharer.evaluate("letsControl.stats()")));

@@ -13,10 +13,7 @@ public static class OldUnpacks
             AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)
         );
         var version = current.Parent;
-        if (
-            version?.Parent is not { } unpacks
-            || !version.Name.StartsWith("LetsControl_v", StringComparison.Ordinal)
-        )
+        if (version?.Parent is not { } unpacks || VersionOf(version.Name) is not { } running)
         {
             return;
         }
@@ -24,7 +21,7 @@ public static class OldUnpacks
         // Every Older Version's Copy, And Older Builds Of This One
         var old = unpacks
             .EnumerateDirectories("LetsControl_v*")
-            .Where(folder => folder.FullName != version.FullName)
+            .Where(folder => VersionOf(folder.Name) is { } found && found < running)
             .Concat(
                 version.EnumerateDirectories().Where(folder => folder.FullName != current.FullName)
             );
@@ -44,5 +41,16 @@ public static class OldUnpacks
                 );
             }
         }
+    }
+
+    private static Version? VersionOf(string folder)
+    {
+        // A Newer Version's Copy Is Never Ours To Remove
+        const string Prefix = "LetsControl_v";
+        return
+            folder.StartsWith(Prefix, StringComparison.Ordinal)
+            && Version.TryParse(folder[Prefix.Length..], out var version)
+            ? version
+            : null;
     }
 }

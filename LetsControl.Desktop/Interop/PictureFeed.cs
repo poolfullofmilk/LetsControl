@@ -117,6 +117,9 @@ public sealed unsafe class PictureFeed(
     {
         lock (_lock)
         {
+            // One Capture Thread, The Last Frame Is Done
+            _filling = -1;
+
             // A New Size Gets New Slots, Frames Wait Meanwhile
             if (width != _width || height != _height)
             {
@@ -161,6 +164,7 @@ public sealed unsafe class PictureFeed(
             Volatile.Write(ref *(byte*)_slots[slot], 1);
             _givenAt[slot] = Stopwatch.GetTimestamp();
             _next = (slot + 1) % Slots;
+            _filling = -1;
             rate = _rate;
         }
 
@@ -199,28 +203,53 @@ public sealed unsafe class PictureFeed(
     {
         lock (_lock)
         {
-            _allocating = false;
             if (!_running || browser() is not { } page)
             {
+                _allocating = false;
                 return;
             }
 
+            // A Frame Still Being Written Keeps Its Slots A Moment
+            if (_filling >= 0)
+            {
+                _ = Task.Delay(15)
+                    .ContinueWith(
+                        _ => dispatcher.BeginInvoke(() => Allocate(width, height)),
+                        TaskScheduler.Default
+                    );
+                return;
+            }
+
+            _allocating = false;
             Release();
 
             // Shared With The Page Once, Reused For Every Frame
             var size = (ulong)(HeaderSize + width * height * 3 / 2);
-            _buffers = new CoreWebView2SharedBuffer[Slots];
-            for (var slot = 0; slot < Slots; slot++)
+            var buffers = new List<CoreWebView2SharedBuffer>(Slots);
+            try
             {
-                _buffers[slot] = page.Environment.CreateSharedBuffer(size);
-                page.PostSharedBufferToScript(
-                    _buffers[slot],
-                    CoreWebView2SharedBufferAccess.ReadWrite,
-                    $$"""{"index":{{slot}},"width":{{width}},"height":{{height}}}"""
-                );
+                for (var slot = 0; slot < Slots; slot++)
+                {
+                    buffers.Add(page.Environment.CreateSharedBuffer(size));
+                    page.PostSharedBufferToScript(
+                        buffers[slot],
+                        CoreWebView2SharedBufferAccess.ReadWrite,
+                        $$"""{"index":{{slot}},"width":{{width}},"height":{{height}}}"""
+                    );
+                }
+            }
+            catch (Exception exception)
+            {
+                // No Memory For The Picture, The Session Ends
+                s_logger.Error($"Failed To Share The Picture Slots, {exception.GetType().Name}");
+                buffers.ForEach(buffer => buffer.Dispose());
+                _running = false;
+                dispatcher.BeginInvoke(lost);
+                return;
             }
 
             // Read Here, The Capture Thread May Not Touch The Buffers
+            _buffers = [.. buffers];
             _slots = [.. _buffers.Select(buffer => buffer.Buffer)];
             _givenAt = new long[Slots];
             (_width, _height, _next) = (width, height, 0);

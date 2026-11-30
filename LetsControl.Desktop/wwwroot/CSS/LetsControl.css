@@ -33,6 +33,8 @@
     --row-hover-amount: 12%;
     --row-hover: color-mix(in srgb, var(--mud-palette-black) var(--row-hover-amount), transparent);
     --popover-opacity: 92%;
+    /* Floating Over Any Picture, The Bar's Own Deep Shadow */
+    --overlay-shadow: 0 12px 40px rgb(0 0 0 / 50%);
     --inset-fill: color-mix(in srgb, var(--mud-palette-black) 22%, transparent);
     --tonal-info: color-mix(in srgb, var(--mud-palette-secondary) 20%, transparent);
     --tonal-info-hover: color-mix(in srgb, var(--mud-palette-secondary) 30%, transparent);
@@ -44,8 +46,7 @@
     --scrollbar-width: round(down, 10px, var(--device-pixel));
     --scrollbar-thumb: color-mix(in srgb, var(--mud-palette-white) 15%, transparent);
     --scrollbar-thumb-hover: color-mix(in srgb, var(--mud-palette-white) 35%, transparent);
-    --quick: 120ms ease-out;
-    /* Every Crossfade, Popover And Card Move Takes This Long */
+    /* Every Crossfade, Hover, Popover And Card Move Takes This Long */
     --fade-time: 150ms;
     --fade: var(--fade-time) ease-out;
 }
@@ -210,7 +211,7 @@
 .mud-tooltip.mud-tooltip-default {
     width: max-content;
     max-width: 320px !important;
-    padding: 6px 10px;
+    padding: 4px 8px;
     border-radius: var(--radius-inner);
     background-color: var(--lifted-surface);
     color: var(--mud-palette-text-primary);

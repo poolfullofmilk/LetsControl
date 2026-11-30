@@ -14,11 +14,14 @@
         <DebugType>embedded</DebugType>
         <Description>Lets Someone You Trust See and Control Your Screen</Description>
         <Copyright>Copyright (c) 2026 poolfullofmilk</Copyright>
-        <Version>1.0.3</Version>
+        <Version>1.0.4</Version>
         <AssemblyTitle>LetsControl</AssemblyTitle>
         <Product>LetsControl</Product>
         <Company>poolfullofmilk</Company>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+        <StartupHookSupport>false</StartupHookSupport>
+        <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+        <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
         <AssemblyName>LetsControl_v$(Version)</AssemblyName>
@@ -74,6 +77,10 @@
     <ItemGroup>
         <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
             <_Parameter1>windows10.0.22000</_Parameter1>
+        </AssemblyAttribute>
+        <AssemblyAttribute Include="System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute">
+            <_Parameter1>System.Runtime.InteropServices.DllImportSearchPath.System32</_Parameter1>
+            <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
         </AssemblyAttribute>
     </ItemGroup>
 </Project>

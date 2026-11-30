@@ -18,6 +18,9 @@ public static unsafe partial class KeyboardCapture
     private static Func<bool>? s_fullScreen;
     private static Action<string, bool>? s_send;
 
+    // Only Keys Caught Going Down Are Caught Coming Up
+    private static readonly HashSet<string> s_held = [];
+
     public static void Set(
         bool capturing,
         nint window,
@@ -34,6 +37,7 @@ public static unsafe partial class KeyboardCapture
         }
 
         // Hooked Afresh Each Time, Windows Drops A Slow Hook Silently
+        s_held.Clear();
         if (capturing)
         {
             s_hook = SetWindowsHookExW(LowLevelKeyboard, &OnKey, GetModuleHandleW(null), 0);
@@ -60,8 +64,18 @@ public static unsafe partial class KeyboardCapture
                     is { } name
             )
             {
-                s_send?.Invoke(name, message is not KeyUp and not SystemKeyUp);
-                return 1;
+                // A Key Up Never Seen Going Down Stays The Helper's
+                var down = message is not KeyUp and not SystemKeyUp;
+                if (down)
+                {
+                    s_held.Add(name);
+                }
+
+                if (down || s_held.Remove(name))
+                {
+                    s_send?.Invoke(name, down);
+                    return 1;
+                }
             }
         }
         catch (Exception exception)

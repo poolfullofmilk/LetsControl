@@ -37,6 +37,11 @@ public sealed partial class QuestionCard : Window
         Overlay.FadeTo(this, Overlay.Shown);
     }
 
+    public new void Close()
+    {
+        Overlay.FadeOutAndClose(this);
+    }
+
     private void OnOpen(object sender, RoutedEventArgs eventArgs)
     {
         _open();

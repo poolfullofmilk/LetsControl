@@ -25,7 +25,21 @@ public sealed unsafe partial class SessionBar : Window
     private const uint InputSink = 0x100;
     private const uint RemoveDevice = 0x1;
     private const uint InputData = 0x10000003;
+    private const uint InputHeader = 0x10000005;
+    private const uint MouseType = 0;
+    private const uint DeviceType = 2;
+    private const uint MouseKeysRequest = 0x36;
+    private const uint MouseKeysOn = 0x1;
     private const uint ForegroundEvent = 0x3;
+
+    // The Mouse, Then Touch Screens, Pens And Touchpads
+    private static readonly (ushort Page, ushort Usage)[] s_yourDevices =
+    [
+        (0x01, 0x02),
+        (0x0D, 0x04),
+        (0x0D, 0x02),
+        (0x0D, 0x05),
+    ];
 
     // The Bar On Screen, For The Foreground Hook To Raise
     private static SessionBar? s_shown;
@@ -75,14 +89,19 @@ public sealed unsafe partial class SessionBar : Window
     private readonly nint _foregroundHook;
     private ScreenBounds _screen;
     private bool _inCorner = UserSettings.Load().BarInCorner;
+    private readonly SolidColorBrush _dot = new();
     private bool _faded;
     private bool _pointerShown;
+    private long _pressedAt;
+    private long _actionChangedAt;
 
     public SessionBar(Sharing sharing)
     {
         InitializeComponent();
         (_sharing, _screen) = (sharing, sharing.Screen);
         TimeIcon.Data = s_timeIcon;
+        _dot.Color = ColorOf("LiveRed");
+        Dot.Fill = _dot;
         ShowCorner();
 
         // Mode And Buttons Keep Their Widest's Room, Measured Once Styled
@@ -191,21 +210,28 @@ public sealed unsafe partial class SessionBar : Window
         // Their Mode Like The Helper's Chip, Dot Amber While Reconnecting
         ModeIcon.Data = _sharing.ControlAllowed ? s_controlIcon : s_viewIcon;
         Mode.Text = s_modes[_sharing.ControlAllowed ? 1 : 0];
-        Dot.Fill = Paint(_sharing.Reconnecting ? "Warning" : "LiveRed");
+        Overlay.ColorTo(_dot, ColorOf(_sharing.Reconnecting ? "Warning" : "LiveRed"));
 
         // A Request Or The Half Hour Check Lights The Button
         var waiting =
             _sharing.AskingToKeep ? "Sharing stops in a minute"
             : _sharing.AskedForControl ? "They are asking for control"
             : "";
-        ActionButton.Style = (Style)FindResource(waiting.Length > 0 ? "LitButton" : "BarButton");
+        ActionButton.Tag = waiting.Length > 0 ? "Lit" : null;
         AutomationProperties.SetItemStatus(ActionButton, waiting);
         PauseButton.Content = s_pauses[_sharing.Paused ? 1 : 0];
-        ActionButton.Content = s_actions[
+        var action = s_actions[
             _sharing.AskingToKeep ? 2
             : _sharing.ControlAllowed ? 1
             : 0
         ];
+
+        // A New Meaning Takes No Press At Once
+        if (!Equals(ActionButton.Content, action))
+        {
+            ActionButton.Content = action;
+            _actionChangedAt = Stopwatch.GetTimestamp();
+        }
         if (_sharing.Screen != _screen)
         {
             // Another Screen Or Another Size, The Frame And Bar Follow
@@ -276,11 +302,20 @@ public sealed unsafe partial class SessionBar : Window
         _solidAgain.Stop();
         _ = UnhookWinEvent(_foregroundHook);
         s_shown = null;
-        RawDevice[] mouse = [new(1, 2, RemoveDevice, 0)];
-        _ = RegisterRawInputDevices(mouse, 1, (uint)sizeof(RawDevice));
-        _frame.Close();
-        _pointer.Close();
-        base.Close();
+        RawDevice[] devices =
+        [
+            .. s_yourDevices.Select(device => new RawDevice(
+                device.Page,
+                device.Usage,
+                RemoveDevice,
+                0
+            )),
+        ];
+        _ = RegisterRawInputDevices(devices, (uint)devices.Length, (uint)sizeof(RawDevice));
+        Overlay.FadeOutAndClose(_frame);
+        Overlay.FadeOutAndClose(_pointer);
+        IsHitTestVisible = false;
+        Overlay.FadeTo(this, 0, base.Close);
     }
 
     [UnmanagedCallersOnly]
@@ -328,9 +363,9 @@ public sealed unsafe partial class SessionBar : Window
         show("");
     }
 
-    private Brush Paint(string key)
+    private Color ColorOf(string key)
     {
-        return (Brush)FindResource(key);
+        return ((SolidColorBrush)FindResource(key)).Color;
     }
 
     private void ShowTime()
@@ -351,32 +386,66 @@ public sealed unsafe partial class SessionBar : Window
 
     private void OnMove(object sender, RoutedEventArgs eventArgs)
     {
+        if (Refuses(sender))
+        {
+            return;
+        }
+
         // Stays Where It Was Put, Session After Session
         _inCorner = !_inCorner;
         (UserSettings.Load() with { BarInCorner = _inCorner }).Save();
         ShowCorner();
-        PlaceBar();
+        Overlay.PlaceAtTop(this, _screen, PillMargin, _inCorner, slide: true);
     }
 
     private void OnPause(object sender, RoutedEventArgs eventArgs)
     {
-        _ = _sharing.SetPausedAsync(!_sharing.Paused);
+        // Does What Its Label Says, Never A Toggle
+        if (!Refuses(sender))
+        {
+            _ = _sharing.SetPausedAsync(Equals(PauseButton.Content, s_pauses[0]));
+        }
     }
 
     private void OnAction(object sender, RoutedEventArgs eventArgs)
     {
-        if (_sharing.AskingToKeep)
+        if (Refuses(sender))
+        {
+            return;
+        }
+
+        // Does What Its Label Says, Never A Toggle
+        if (Equals(ActionButton.Content, s_actions[2]))
         {
             _sharing.KeepSharing();
             return;
         }
 
-        _ = _sharing.SetControlAsync(!_sharing.ControlAllowed);
+        _ = _sharing.SetControlAsync(Equals(ActionButton.Content, s_actions[0]));
     }
 
     private void OnStop(object sender, RoutedEventArgs eventArgs)
     {
+        // Stopping Only Ever Protects, Nothing Holds It Back
         _ = _sharing.StopAsync();
+    }
+
+    private bool Refuses(object button)
+    {
+        // Their Input Came Last, Through Any Tool On This PC
+        if (_sharing.TheirsCameLast)
+        {
+            return true;
+        }
+
+        // A Double Click Presses Once, A Changed Label Waits
+        var now = Stopwatch.GetTimestamp();
+        var repeat = TimeSpan.FromMilliseconds(GetDoubleClickTime());
+        var refused =
+            Stopwatch.GetElapsedTime(_pressedAt, now) < repeat
+            || (button == ActionButton && Stopwatch.GetElapsedTime(_actionChangedAt, now) < repeat);
+        _pressedAt = now;
+        return refused;
     }
 
     private void IgnoreTheirs(object sender, MouseButtonEventArgs eventArgs)
@@ -390,10 +459,18 @@ public sealed unsafe partial class SessionBar : Window
 
     private void ListenForYourInput()
     {
-        // Every Mouse Move And Click, Whichever App Is In Front
+        // Every Move, Click And Touch, Whichever App Is In Front
         var handle = new WindowInteropHelper(this).Handle;
-        RawDevice[] mouse = [new(1, 2, InputSink, handle)];
-        _ = RegisterRawInputDevices(mouse, 1, (uint)sizeof(RawDevice));
+        RawDevice[] devices =
+        [
+            .. s_yourDevices.Select(device => new RawDevice(
+                device.Page,
+                device.Usage,
+                InputSink,
+                handle
+            )),
+        ];
+        _ = RegisterRawInputDevices(devices, (uint)devices.Length, (uint)sizeof(RawDevice));
         HwndSource.FromHwnd(handle).AddHook(OnMessage);
     }
 
@@ -410,12 +487,41 @@ public sealed unsafe partial class SessionBar : Window
 
     private static bool IsYours(nint input)
     {
+        // A Touch Or Pen Is Always The Sharer's Own Hand
+        var header = (uint)sizeof(RawHeader);
+        RawHeader kind;
+        var size = header;
+        if (GetRawInputData(input, InputHeader, (byte*)&kind, ref size, header) == uint.MaxValue)
+        {
+            return false;
+        }
+
+        if (kind.Type == DeviceType)
+        {
+            return true;
+        }
+
         // Theirs Carry The Marker, Every Other Move Is The Sharer's
         var buffer = stackalloc byte[64];
-        var size = 64u;
-        var header = (uint)sizeof(RawHeader);
-        return GetRawInputData(input, InputData, buffer, ref size, header) != uint.MaxValue
-            && *(uint*)(buffer + header + 20) != InputInjector.Marker;
+        size = 64;
+        if (
+            kind.Type != MouseType
+            || GetRawInputData(input, InputData, buffer, ref size, header) == uint.MaxValue
+            || *(uint*)(buffer + header + 20) == InputInjector.Marker
+        )
+        {
+            return false;
+        }
+
+        // Mouse Keys Moves For Their Keys, Without A Device
+        return kind.Device != 0 || !AreMouseKeysOn();
+    }
+
+    private static bool AreMouseKeysOn()
+    {
+        var settings = new MouseKeys { Size = (uint)sizeof(MouseKeys) };
+        return SystemParametersInfoW(MouseKeysRequest, settings.Size, &settings, 0)
+            && (settings.Flags & MouseKeysOn) != 0;
     }
 
     private void PlaceFrame()
@@ -440,8 +546,32 @@ public sealed unsafe partial class SessionBar : Window
         public nint WParam;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseKeys
+    {
+        public uint Size;
+        public uint Flags;
+        public uint MaxSpeed;
+        public uint TimeToMaxSpeed;
+        public uint ControlSpeed;
+        public uint ReservedFirst;
+        public uint ReservedSecond;
+    }
+
     [LibraryImport("user32.dll")]
     private static partial nint GetMessageExtraInfo();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDoubleClickTime();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SystemParametersInfoW(
+        uint action,
+        uint size,
+        void* value,
+        uint update
+    );
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

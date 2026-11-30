@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
@@ -14,7 +15,12 @@ namespace LetsControl.Services.Session;
 public sealed class Sharing
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
-    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+
+    // Names Match Exactly, Like The Page Reads Them
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false,
+    };
 
     // Unanswered, The Question Says No By Itself
     private static readonly TimeSpan s_askLimit = TestTime(
@@ -29,6 +35,9 @@ public sealed class Sharing
 
     // Your Own Mouse Holds Theirs Back This Long
     private static readonly TimeSpan s_yourTurn = TimeSpan.FromSeconds(1);
+
+    // Typed Text Lands Once A Second At Most
+    private static readonly TimeSpan s_typeEvery = TimeSpan.FromSeconds(1);
 
     // A Request For Control Shows On The Bar This Long
     private static readonly TimeSpan s_askShown = TimeSpan.FromMinutes(1);
@@ -59,6 +68,8 @@ public sealed class Sharing
     private bool _partnerLeft;
     private bool _heldBack;
     private long _yoursUntil;
+    private long _theirsAt;
+    private long _typedAt;
     private long _askedAt;
 
     public ShareState State { get; private set; }
@@ -68,6 +79,9 @@ public sealed class Sharing
     public bool ControlAllowed { get; private set; }
 
     public bool AskingToKeep { get; private set; }
+
+    // Counts Each Consent Question, So No Answer Reaches Another
+    public int Question { get; private set; }
 
     // No Frames Leave While Paused, Whatever The Helper's Page Does
     public bool Paused { get; private set; }
@@ -108,6 +122,10 @@ public sealed class Sharing
 
     private bool IsYourTurn => Stopwatch.GetTimestamp() < _yoursUntil;
 
+    // The Helper's Input Landed Last, Not The Sharer's Own Mouse
+    public bool TheirsCameLast =>
+        _theirsAt != 0 && Stopwatch.GetElapsedTime(_theirsAt) < s_yourTurn && !IsYourTurn;
+
     public async Task RunAsync(IJSRuntime page, CancellationToken stop)
     {
         // Opened Again Quickly, A New Run Waits For The Old
@@ -147,9 +165,13 @@ public sealed class Sharing
             return;
         }
 
-        // Nothing To Send, So The Session Ends With Why
+        // Goodbye Over The Relay, Then The Session Ends With Why
         s_logger.Error("Lost The Screen Capture");
-        await SayGoodbyeAsync(null);
+        if (_peer is { } peer)
+        {
+            await peer.TellQuietlyAsync(new { kind = "bye" });
+        }
+
         _ended?.TrySetResult("capture");
     }
 
@@ -243,13 +265,25 @@ public sealed class Sharing
     public void Remap()
     {
         // Screen Moved Or Resized, Capture And Clicks Follow
-        if (State != ShareState.Live)
+        if (!IsBusy || Screen.Width <= 0)
         {
             return;
         }
 
         InputInjector.ReleaseAll();
-        Map(ScreenMap.Named(Screen.Device));
+
+        // Unplugged, Sharing Never Moves To Another Screen Unasked
+        if (
+            ScreenMap.All().FirstOrDefault(screen => screen.Device == Screen.Device)
+            is not { Width: > 0 } found
+        )
+        {
+            s_logger.Warn("Lost The Shared Screen");
+            _ = CaptureLostAsync();
+            return;
+        }
+
+        Map(found);
     }
 
     public void OnSharerInput()
@@ -357,7 +391,8 @@ public sealed class Sharing
                 return;
         }
 
-        if (!ControlAllowed || Paused)
+        // Nothing Sent While The Link Was Down Lands Late
+        if (!ControlAllowed || Paused || Reconnecting)
         {
             return;
         }
@@ -375,10 +410,19 @@ public sealed class Sharing
             return;
         }
 
+        _theirsAt = Stopwatch.GetTimestamp();
         if (input is { Kind: "text", Text: { } text })
         {
+            // A Flood Of Text Never Ties Up The Window
+            if (_typedAt != 0 && Stopwatch.GetElapsedTime(_typedAt) < s_typeEvery)
+            {
+                s_logger.Warn("Refused Their Text Too Soon");
+                return;
+            }
+
+            _typedAt = _theirsAt;
             InputInjector.Type(text);
-            s_logger.Info($"Typed {Math.Min(text.Length, InputInjector.MostText)} Characters");
+            s_logger.Info($"Typed {InputInjector.Shortened(text).Length} Characters");
             return;
         }
 
@@ -518,8 +562,12 @@ public sealed class Sharing
         }
         finally
         {
+            // Over At Once, Nothing Lands While The Links Close
+            var resumed = _peer;
+            await EndAsync();
+
             // A Resumed Link Replaced The First, It Closes Too
-            if (_peer is { } resumed && resumed != peer)
+            if (resumed is not null && resumed != peer)
             {
                 await resumed.DisposeAsync();
             }
@@ -537,18 +585,28 @@ public sealed class Sharing
         try
         {
             await peer.WaitForHelperAsync(stop);
-            await peer.VerifyAsync(Code, isSharer: true, stop);
         }
         catch (RelayClosedException)
         {
-            // The Code Expired, Or Its Helper Left Before Proving It
+            // The Code Expired Before Anyone Joined
             return;
         }
-        catch (Exception exception) when (exception is WrongCodeException or TimeoutException)
+
+        try
         {
-            // One Guess Per Code, A Guesser Never Gets A Second
+            await peer.VerifyAsync(Code, isSharer: true, stop);
+        }
+        catch (Exception exception)
+            when (exception is WrongCodeException or TimeoutException or RelayClosedException)
+        {
+            // One Guess Per Code, Leaving Mid Proof Counts
             s_logger.Warn(
-                exception is TimeoutException ? "Refused A Silent Join" : "Refused A Wrong Code"
+                exception switch
+                {
+                    TimeoutException => "Refused A Silent Join",
+                    RelayClosedException => "Refused A Join That Left Mid Proof",
+                    _ => "Refused A Wrong Code",
+                }
             );
             Say("Someone entered a wrong code, so you have a new one", NoticeLevel.Warning);
             return;
@@ -598,7 +656,7 @@ public sealed class Sharing
                 "letsControl.share",
                 stop,
                 self,
-                peer.IceServers,
+                AppInfo.IceServers,
                 chosen.Width & ~1,
                 chosen.Height & ~1
             );
@@ -671,6 +729,7 @@ public sealed class Sharing
     {
         // The Page Asks, The Window Comes Forward For It
         _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Question++;
         Set(ShareState.Asking);
         var answered = await Task.WhenAny(_answer.Task, _ended!.Task, Task.Delay(s_askLimit, stop));
         if (answered == _ended.Task)
@@ -915,6 +974,13 @@ public sealed class Sharing
                 _partnerLeft = true;
             }
 
+            // A Message That Fails Its Seal Ends The Session
+            if (peer == _peer && exception is CryptographicException)
+            {
+                s_logger.Warn("Refused A Changed Message");
+                ended.TrySetResult("lost");
+            }
+
             if (State != ShareState.Live)
             {
                 // Gone Before It Started, Nothing More Is Sent
@@ -929,14 +995,14 @@ public sealed class Sharing
 
     private async Task EndAsync()
     {
-        if (IsBusy)
-        {
-            await CallAsync("letsControl.stop");
-        }
-
+        // Everything Let Go And Reset Before Anything Can Fail
+        var wasBusy = IsBusy;
         InputInjector.ReleaseAll();
         PointerHidden?.Invoke();
         _peer = null;
+        _resuming = false;
+        _theirsAt = 0;
+        _typedAt = 0;
         Code = null;
         ControlAllowed = false;
         AskingToKeep = false;
@@ -951,6 +1017,10 @@ public sealed class Sharing
         _partnerLeft = false;
         _heldBack = false;
         Set(ShareState.Connecting);
+        if (wasBusy)
+        {
+            await CallAsync("letsControl.stop");
+        }
     }
 
     private async Task CallAsync(string function, params object?[] arguments)

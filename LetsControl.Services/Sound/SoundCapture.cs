@@ -12,6 +12,11 @@ public sealed unsafe partial class SoundCapture : IDisposable
     private static readonly Guid s_enumerator = new("A95664D2-9614-4F35-A746-DE8DB63617E6");
     private static readonly Guid s_audioClient = new("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
     private static readonly Guid s_captureClient = new("C8ADBD64-E71E-48A0-A4DE-185C395CD317");
+    private static readonly Guid s_floatFormat = new("00000003-0000-0010-8000-00AA00389B71");
+
+    // Plain Floats, Or Floats Named Inside The Extensible Format
+    private const ushort FloatTag = 3;
+    private const ushort ExtensibleTag = 0xFFFE;
 
     // What Plays On The Speakers, Read Every 10 Milliseconds
     private const uint Loopback = 0x20000;
@@ -23,6 +28,9 @@ public sealed unsafe partial class SoundCapture : IDisposable
     private readonly Thread _thread;
     private volatile bool _running = true;
 
+    // A Failure Is Logged Once, Not Every Second It Lasts
+    private bool _failing;
+
     public SoundCapture(Action<float[], int> heard)
     {
         _heard = heard;
@@ -32,6 +40,20 @@ public sealed unsafe partial class SoundCapture : IDisposable
 
     private void Listen()
     {
+        // New Speakers Or A Lost Device, Listening Starts Again
+        _ = CoInitializeEx(0, 0);
+        while (_running)
+        {
+            ListenOnce();
+            if (_running)
+            {
+                Thread.Sleep(1000);
+            }
+        }
+    }
+
+    private void ListenOnce()
+    {
         nint enumerator = 0;
         nint device = 0;
         nint client = 0;
@@ -39,7 +61,6 @@ public sealed unsafe partial class SoundCapture : IDisposable
         nint format = 0;
         try
         {
-            _ = CoInitializeEx(0, 0);
             var enumeratorClass = s_enumeratorClass;
             var enumeratorId = s_enumerator;
             Check(
@@ -75,10 +96,23 @@ public sealed unsafe partial class SoundCapture : IDisposable
                 "Mix Format"
             );
             var wave = (WaveFormat*)format;
-            if (wave->BitsPerSample != 32)
+            var isFloat =
+                wave->BitsPerSample == 32
+                && (
+                    wave->Tag == FloatTag
+                    || (
+                        wave->Tag == ExtensibleTag
+                        && wave->ExtraSize >= 22
+                        && *(Guid*)((byte*)format + 24) == s_floatFormat
+                    )
+                );
+            if (!isFloat)
             {
                 // Windows Mixes In Floats, Anything Else Is Left Alone
-                s_logger.Warn($"Shared No Sound, {wave->BitsPerSample} Bit Mix");
+                s_logger.Warn(
+                    $"Shared No Sound, {wave->BitsPerSample} Bit Mix Of Kind {wave->Tag}"
+                );
+                _running = false;
                 return;
             }
 
@@ -106,6 +140,7 @@ public sealed unsafe partial class SoundCapture : IDisposable
                 "Capture Client"
             );
             Check(((delegate* unmanaged[Stdcall]<nint, int>)Method(client, 10))(client), "Start");
+            _failing = false;
             s_logger.Info(
                 $"Started Sharing Sound At {wave->SamplesPerSecond} Hz, {wave->Channels} Channels"
             );
@@ -115,7 +150,12 @@ public sealed unsafe partial class SoundCapture : IDisposable
         catch (COMException exception)
         {
             // Without Speakers Or Sound There Is Simply Nothing To Share
-            s_logger.Warn($"Shared No Sound, {exception.Message}");
+            if (!_failing)
+            {
+                s_logger.Warn($"Shared No Sound, {exception.Message}");
+            }
+
+            _failing = true;
         }
         finally
         {
@@ -124,7 +164,10 @@ public sealed unsafe partial class SoundCapture : IDisposable
             Release(client);
             Release(device);
             Release(enumerator);
-            s_logger.Info("Stopped Sharing Sound");
+            if (!_failing)
+            {
+                s_logger.Info("Stopped Sharing Sound");
+            }
         }
     }
 
@@ -135,15 +178,24 @@ public sealed unsafe partial class SoundCapture : IDisposable
         {
             Thread.Sleep(Every);
             uint frames;
-            while (
-                _running
-                && ((delegate* unmanaged[Stdcall]<nint, uint*, int>)Method(capture, 5))(
+            while (_running)
+            {
+                // Speakers Changed Or Gone, Listening Starts Again
+                var waiting = ((delegate* unmanaged[Stdcall]<nint, uint*, int>)Method(capture, 5))(
                     capture,
                     &frames
-                ) >= 0
-                && frames > 0
-            )
-            {
+                );
+                if (waiting < 0)
+                {
+                    s_logger.Info($"Lost The Speakers, {waiting:X8}");
+                    return;
+                }
+
+                if (frames == 0)
+                {
+                    break;
+                }
+
                 byte* data;
                 uint flags;
                 if (

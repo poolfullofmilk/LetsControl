@@ -1,13 +1,13 @@
-@if (_picture?.Slow == true)
+@if (ShowsSlow)
 {
     @* Slow Network Chip *@
-    <Tooltip Text="Their Upload Is Under 5 Mbps">
+    <Tooltip Text="Their Upload Cannot Keep Up">
         <MudChip T="string"
                  Icon="@Icons.Material.Rounded.NetworkCheck"
                  Color="Color.Warning"
                  Size="Size.Small"
                  Variant="Variant.Text"
-                 Class="ma-0 appear">
+                 Class="@SlowClass">
             Slow Network
         </MudChip>
     </Tooltip>

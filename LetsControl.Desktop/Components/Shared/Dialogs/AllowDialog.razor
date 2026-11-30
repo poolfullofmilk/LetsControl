@@ -15,13 +15,13 @@
         </MudButton>
         @* View Only Button *@
         <MudButton Variant="Variant.Filled"
+                   Color="Color.Info"
                    StartIcon="@Icons.Material.Rounded.DesktopWindows"
                    OnClick="() => Answer(ShareAnswer.ViewOnly)">
             View Only
         </MudButton>
         @* Allow Control Button *@
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Info"
+        <MudButton Variant="Variant.Outlined"
                    StartIcon="@Icons.Material.Rounded.Mouse"
                    OnClick="() => Answer(ShareAnswer.Control)">
             Allow Control

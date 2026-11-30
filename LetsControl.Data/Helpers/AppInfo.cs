@@ -13,7 +13,7 @@ public static class AppInfo
     public const string DefaultServer = "wss://letscontrol.azurewebsites.net";
 
     public static Version Version { get; } =
-        Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0);
+        Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
 
     // Shown Like The Release Tags, v1.0
     public static string VersionText { get; } = "v" + Version.ToString(Version.Build > 0 ? 3 : 2);
@@ -28,6 +28,10 @@ public static class AppInfo
 #else
     public const string FolderName = "LetsControl";
 #endif
+
+    // STUN Only, Fixed So No Relay Adds Its Own
+    public const string IceServers =
+        "[{\"urls\":[\"stun:stun.cloudflare.com:3478\",\"stun:stun.l.google.com:19302\"]}]";
 
     // Where An Outdated Copy Sends People For The Newest
     public const string ReleasesPage =
@@ -61,11 +65,8 @@ public static class AppInfo
         FolderName
     );
 
-    public static readonly string LogsDirectory = Path.Combine(
-        BaseOf(Environment.SpecialFolder.MyDocuments, "Documents"),
-        FolderName,
-        "Logs"
-    );
+    // On This PC Only, Never Synced Like Documents
+    public static readonly string LogsDirectory = Path.Combine(LocalDirectory, "Logs");
 
     public static string SignalName(string signal)
     {

@@ -79,51 +79,66 @@
             clip-path: none;
         }
 
+        /* A Smaller Screen Than Theirs Still Fills The Monitor */
+        .remote:fullscreen:not([data-actual]) video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
     /* Why Their Picture Stopped, In A Glass Chip Over It */
     .remote[data-notice]::after,
+    .remote[data-leaving]::after,
     .remote[data-hint]::before {
         position: absolute;
-        padding: 6px 12px;
+        padding: 4px 12px;
         border-radius: var(--radius-pill);
-        background-color: color-mix(in srgb, var(--mud-palette-dark) 70%, transparent);
+        background-color: color-mix(in srgb, var(--mud-palette-dark) var(--glass-opacity), transparent);
         backdrop-filter: var(--glass-blur);
         color: var(--mud-palette-text-primary);
         font-size: var(--mud-typography-caption-size);
-        box-shadow: var(--mud-elevation-1);
+        box-shadow: var(--overlay-shadow);
         animation: appear var(--fade);
     }
 
-    .remote[data-notice="lost"]::after {
+    /* A Chip Cleared Fades Out With Its Words */
+    .remote[data-leaving]:not([data-notice])::after {
+        animation: leave var(--fade) forwards;
+    }
+
+    .remote:is([data-notice="lost"], [data-leaving="lost"]:not([data-notice]))::after {
         content: "Waiting for Their Screen";
     }
 
-    .remote[data-notice="paused"]::after {
+    .remote:is([data-notice="paused"], [data-leaving="paused"]:not([data-notice]))::after {
         content: "Paused";
     }
 
-    .remote[data-notice="locked"]::after {
+    .remote:is([data-notice="locked"], [data-leaving="locked"]:not([data-notice]))::after {
         content: "Waiting for Them to Unlock";
     }
 
-    .remote[data-notice="prompt"]::after {
+    .remote:is([data-notice="prompt"], [data-leaving="prompt"]:not([data-notice]))::after {
         content: "Waiting for a Windows Prompt";
     }
 
-    .remote[data-notice="asking"]::after {
+    .remote:is([data-notice="asking"], [data-leaving="asking"]:not([data-notice]))::after {
         content: "Waiting for Them to Keep Sharing";
     }
 
-    .remote[data-notice="mouse"]::after {
+    .remote:is([data-notice="mouse"], [data-leaving="mouse"]:not([data-notice]))::after {
         content: "Waiting for Their Mouse";
     }
 
-    /* A Hint At The Top A Moment, Then Gone */
+    /* A Hint At The Top, Fading Out Before It Goes */
     .remote[data-hint]::before {
         top: 24px;
-        left: 50%;
+        inset-inline: 0;
         z-index: 1;
+        width: fit-content;
+        margin-inline: auto;
         content: attr(data-hint);
-        translate: -50% 0;
+        animation: appear var(--fade), leave var(--fade) 2850ms forwards;
     }
 
 /* Their Cursor Over Their Picture, Never In The Way */

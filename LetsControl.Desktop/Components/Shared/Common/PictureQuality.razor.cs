@@ -12,6 +12,13 @@ public partial class PictureQuality : IDisposable
     private Timer? _clock;
     private PictureInfo? _picture;
 
+    // Slow Network Fades Out Before It Goes, Like It Came
+    private bool _leaving;
+
+    private bool ShowsSlow => _picture?.Slow == true || _leaving;
+
+    private string SlowClass => _leaving ? "ma-0 leave" : "ma-0 appear";
+
     // A Still Screen Sends Nothing New, Nothing Is Lost
     private string Text =>
         _picture is not { } picture ? "Measuring"
@@ -26,7 +33,23 @@ public partial class PictureQuality : IDisposable
 
     private async Task ReadAsync()
     {
+        var wasSlow = _picture?.Slow == true;
         _picture = await Controlling.ReadPictureAsync() ?? _picture;
+        if (wasSlow && _picture?.Slow != true)
+        {
+            _leaving = true;
+            _ = Task.Delay(150)
+                .ContinueWith(
+                    _ =>
+                        InvokeAsync(() =>
+                        {
+                            _leaving = false;
+                            StateHasChanged();
+                        }),
+                    TaskScheduler.Default
+                );
+        }
+
         StateHasChanged();
     }
 

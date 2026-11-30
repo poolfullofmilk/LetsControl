@@ -17,13 +17,15 @@
 - Share your PC's sound as well when you want, for a video or a call, off until you turn it on
 
 ## Quick start
-1. Both people open LetsControl
+1. Both people download the exe from [Releases](https://github.com/poolfullofmilk/LetsControl/releases/latest) and open it
 2. The one who needs help reads out the code under Allow Control
 3. The helper types it under Take Control, the other says yes
 
 ## ⚠️ Important
 - Only say yes if you asked them for help yourself
 - Each new release replaces the old one: an older copy tells you to download the newest
+- Each release lists the exe's SHA-256, so you can check a download with `Get-FileHash` in PowerShell
+- LetsControl does not run as administrator, start it normally
 - Apps running as administrator and Windows' own security prompts cannot be controlled, by design
 - Made for Windows 11; Windows may warn on the first run since the app is not signed: More info, then Run anyway
 

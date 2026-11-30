@@ -3,6 +3,7 @@ using LetsControl.Desktop.Interop;
 using LetsControl.Services.Input;
 using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Win32;
 
 namespace LetsControl.Desktop.Components.Shared.Common;
 
@@ -14,10 +15,27 @@ public partial class ScreenSelect : IDisposable
     // Read Again Whenever The List Opens, Monitors Come And Go
     private IReadOnlyList<ScreenBounds> _screens = [];
     private ScreenBounds _chosen;
+    private bool _open;
 
     protected override void OnInitialized()
     {
         Read();
+        SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+    }
+
+    private void OnDisplaysChanged(object? sender, EventArgs eventArgs)
+    {
+        // A Monitor Plugged Or Unplugged While Open, The Outlines Follow
+        _ = InvokeAsync(() =>
+        {
+            Read();
+            if (_open)
+            {
+                ScreenOutlines.Show(_screens, _chosen);
+            }
+
+            StateHasChanged();
+        });
     }
 
     private void Read()
@@ -47,6 +65,7 @@ public partial class ScreenSelect : IDisposable
     private void Outline(bool isOpen)
     {
         // While The List Is Open, Every Monitor Shows Its Name
+        _open = isOpen;
         if (isOpen)
         {
             Read();
@@ -67,6 +86,7 @@ public partial class ScreenSelect : IDisposable
 
     public void Dispose()
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         ScreenOutlines.Hide();
         GC.SuppressFinalize(this);
     }

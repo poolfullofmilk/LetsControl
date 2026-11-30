@@ -43,6 +43,13 @@ public sealed unsafe partial class ScreenCapture : IDisposable
     private int _failures;
     private bool _disposed;
 
+    // Said Once Per Capture, Lost GPUs Fail Every Frame
+    private bool _lost;
+    private readonly bool _gpuConverts;
+
+    // A Lost GPU That Simply Stops Sending Is Noticed Too
+    private readonly Timer _watch;
+
     public ScreenCapture(Func<int, int, nint> take, Action given, Action failed)
     {
         _take = take;
@@ -96,11 +103,14 @@ public sealed unsafe partial class ScreenCapture : IDisposable
         try
         {
             _converter = new GpuConverter(_device, _context);
+            _gpuConverts = true;
         }
         catch (COMException exception)
         {
             s_logger.Warn($"Converted On The CPU, {exception.Message}");
         }
+
+        _watch = new Timer(_ => CheckDevice(), null, 2000, 2000);
     }
 
     public void Start(ScreenBounds screen, int framesPerSecond)
@@ -114,7 +124,16 @@ public sealed unsafe partial class ScreenCapture : IDisposable
             2,
             item.Size
         );
-        var session = pool.CreateCaptureSession(item);
+        GraphicsCaptureSession session;
+        try
+        {
+            session = pool.CreateCaptureSession(item);
+        }
+        catch
+        {
+            pool.Dispose();
+            throw;
+        }
 
         // The Whole Monitor, No Pointer Drawn In, No Yellow Border
         session.IsCursorCaptureEnabled = false;
@@ -137,12 +156,31 @@ public sealed unsafe partial class ScreenCapture : IDisposable
         lock (_lock)
         {
             (_item, _pool, _session, _poolSize) = (item, pool, session, item.Size);
-            (_interval, _due, _failures) = (Stopwatch.Frequency / framesPerSecond, 0, 0);
+            (_interval, _due, _failures, _lost) = (
+                Stopwatch.Frequency / framesPerSecond,
+                0,
+                0,
+                false
+            );
+
+            // A Passing GPU Error Gave The CPU This Capture Only
+            if (_gpuConverts && _converter is null)
+            {
+                try
+                {
+                    _converter = new GpuConverter(_device, _context);
+                }
+                catch (COMException exception)
+                {
+                    s_logger.Warn($"Converted On The CPU Again, {exception.Message}");
+                }
+            }
+
             _converter?.Forget();
         }
 
         // A Monitor Unplugged Ends This Capture
-        item.Closed += (_, _) => _failed();
+        item.Closed += OnItemClosed;
         pool.FrameArrived += OnFrameArrived;
         session.StartCapture();
         s_logger.Info($"Started Capturing {screen.Device} At {framesPerSecond} fps");
@@ -152,14 +190,16 @@ public sealed unsafe partial class ScreenCapture : IDisposable
     {
         GraphicsCaptureSession? session;
         Direct3D11CaptureFramePool? pool;
+        GraphicsCaptureItem? item;
         lock (_lock)
         {
-            (session, pool) = (_session, _pool);
+            (session, pool, item) = (_session, _pool, _item);
             (_session, _pool, _item) = (null, null, null);
         }
 
         // Outside The Lock, Closing Waits For A Frame In Flight
         pool?.FrameArrived -= OnFrameArrived;
+        item?.Closed -= OnItemClosed;
 
         session?.Dispose();
         pool?.Dispose();
@@ -207,12 +247,54 @@ public sealed unsafe partial class ScreenCapture : IDisposable
         }
     }
 
+    private void OnItemClosed(GraphicsCaptureItem item, object _)
+    {
+        lock (_lock)
+        {
+            // Only The Monitor Being Captured Now
+            if (item == _item)
+            {
+                Fail();
+            }
+        }
+    }
+
+    private void CheckDevice()
+    {
+        lock (_lock)
+        {
+            if (_disposed || _session is null || _lost)
+            {
+                return;
+            }
+
+            // Removed, Hung Or Reset, Even Without A Frame Failing
+            var device = (void**)*(void**)_device;
+            var reason = ((delegate* unmanaged[Stdcall]<nint, int>)device[39])(_device);
+            if (reason < 0)
+            {
+                s_logger.Warn($"Lost The GPU, {reason:X8}");
+                Fail();
+            }
+        }
+    }
+
+    private void Fail()
+    {
+        // Once Per Capture, A Restart Clears It
+        if (!_lost)
+        {
+            _lost = true;
+            _failed();
+        }
+    }
+
     private void OnFrameArrived(Direct3D11CaptureFramePool pool, object _)
     {
         lock (_lock)
         {
             using var frame = pool.TryGetNextFrame();
-            if (_disposed || frame is null || pool != _pool)
+            if (_disposed || _lost || frame is null || pool != _pool)
             {
                 return;
             }
@@ -232,7 +314,7 @@ public sealed unsafe partial class ScreenCapture : IDisposable
 
                 if (_failures == 30)
                 {
-                    _failed();
+                    Fail();
                 }
             }
         }
@@ -284,12 +366,12 @@ public sealed unsafe partial class ScreenCapture : IDisposable
                 {
                     // A Driver Reset Needs A New Device, Never The CPU
                     s_logger.Warn($"Lost The GPU, {exception.HResult:X8}");
-                    _failed();
+                    Fail();
                     return;
                 }
                 catch (COMException exception)
                 {
-                    // This GPU Cannot, The CPU Takes Over For Good
+                    // This GPU Cannot Now, The CPU Takes Over This Capture
                     s_logger.Warn($"Converted On The CPU From Now, {exception.Message}");
                     _converter.Dispose();
                     _converter = null;
@@ -433,6 +515,7 @@ public sealed unsafe partial class ScreenCapture : IDisposable
             _disposed = true;
         }
 
+        _watch.Dispose();
         StopCapture();
         lock (_lock)
         {

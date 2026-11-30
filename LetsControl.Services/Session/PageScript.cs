@@ -1,9 +1,12 @@
 using Microsoft.JSInterop;
+using NLog;
 
 namespace LetsControl.Services.Session;
 
 public static class PageScript
 {
+    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+
     public static async Task CallAsync(
         this IJSRuntime javaScript,
         string function,
@@ -17,6 +20,17 @@ public static class PageScript
         catch (JSDisconnectedException)
         {
             // The Window Is Closing, Its Page Goes With It
+        }
+        catch (Exception exception)
+            when (exception
+                    is JSException
+                        or TaskCanceledException
+                        or InvalidOperationException
+                        or ObjectDisposedException
+            )
+        {
+            // A Failing Page Never Stops A Session From Ending
+            s_logger.Warn($"Failed To Call {function}, {exception.GetType().Name}");
         }
     }
 

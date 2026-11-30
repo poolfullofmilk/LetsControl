@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -47,20 +48,25 @@ public sealed class Peer : IAsyncDisposable
 
     public string Room { get; private set; } = "";
 
-    // The Relay's STUN And TURN Servers, Passed To The Page
-    public string IceServers { get; private set; } = "[]";
-
     public static async Task<Peer> HostAsync(Uri server, CancellationToken cancellation)
     {
         var peer = await ConnectAsync(server, "host", cancellation);
-        var hello = await peer.ReceiveRelayAsync(cancellation);
-        peer.Room =
-            hello.GetProperty("room").GetString() is { Length: >= 3 } room
-            && room.All(char.IsAsciiDigit)
-                ? room
-                : throw new InvalidDataException("Unexpected Room");
-        peer.IceServers = hello.GetProperty("ice").GetRawText();
-        return peer;
+        try
+        {
+            // A Room Of Three Or Four Digits, Never More
+            var hello = await peer.ReceiveRelayAsync(cancellation);
+            peer.Room =
+                hello.GetProperty("room").GetString() is { Length: >= 3 and <= 4 } room
+                && room.All(char.IsAsciiDigit)
+                    ? room
+                    : throw new InvalidDataException("Unexpected Room");
+            return peer;
+        }
+        catch
+        {
+            await peer.DisposeAsync();
+            throw;
+        }
     }
 
     public static async Task<Peer> JoinAsync(
@@ -70,16 +76,25 @@ public sealed class Peer : IAsyncDisposable
     )
     {
         var peer = await ConnectAsync(server, "join/" + room, cancellation);
-        var hello = await peer.ReceiveRelayAsync(cancellation);
-        peer.IceServers = hello.GetProperty("ice").GetRawText();
-        return peer;
+        try
+        {
+            _ = await peer.ReceiveRelayAsync(cancellation);
+            return peer;
+        }
+        catch
+        {
+            await peer.DisposeAsync();
+            throw;
+        }
     }
 
     public async Task<Peer> ResumeAsync(Uri server, bool isSharer, CancellationToken cancellation)
     {
         // Back On The Relay By An Id Both Sides Know
         var channel = _channel ?? throw new InvalidOperationException("Not Verified");
-        var peer = await ConnectAsync(server, "resume/" + channel.ResumeId, cancellation);
+        // Each Side Names Itself, Never Meeting Itself
+        var role = isSharer ? "sharer" : "helper";
+        var peer = await ConnectAsync(server, $"resume/{channel.ResumeId}/{role}", cancellation);
         try
         {
             await peer.WaitForHelperAsync(cancellation);
@@ -249,6 +264,9 @@ public sealed class Peer : IAsyncDisposable
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
 
+        // A Relay That Stops Answering Pings Counts As Gone
+        socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
+
         // The Relay Turns Away Every Version But The Newest
         socket.Options.SetRequestHeader("LetsControl-Version", AppInfo.Version.ToString(3));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -288,14 +306,19 @@ public sealed class Peer : IAsyncDisposable
     private static bool IsNearby(Uri server)
     {
         // This PC Or A Private Address, Like An Office Relay
-        return server.IsLoopback
-            || (
-                IPAddress.TryParse(server.Host, out var address)
-                && address.GetAddressBytes()
-                    is [10, ..]
-                        or [172, >= 16 and <= 31, ..]
-                        or [192, 168, ..]
-            );
+        if (server.IsLoopback)
+        {
+            return true;
+        }
+
+        if (!IPAddress.TryParse(server.Host, out var address))
+        {
+            return false;
+        }
+
+        return address.AddressFamily == AddressFamily.InterNetworkV6
+            ? address.IsIPv6UniqueLocal || address.IsIPv6LinkLocal
+            : address.GetAddressBytes() is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..];
     }
 
     private async Task<JsonElement> ReceiveRelayAsync(CancellationToken cancellation)

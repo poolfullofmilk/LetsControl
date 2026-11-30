@@ -54,12 +54,35 @@ public partial class AllowControl : IDisposable
                 return;
             }
 
-            if (!_asking)
+            if (_asking)
             {
-                _asking = true;
-                var answer = await AllowDialog.AskAsync(DialogService, shown => _question = shown);
-                (_asking, _question) = (false, null);
+                return;
+            }
+
+            _asking = true;
+            var question = Sharing.Question;
+            var answer = await AllowDialog.AskAsync(
+                DialogService,
+                shown =>
+                {
+                    // Its Helper Gone Before It Showed, It Closes At Once
+                    _question = shown;
+                    if (Sharing.State != ShareState.Asking || Sharing.Question != question)
+                    {
+                        shown.Close();
+                    }
+                }
+            );
+            (_asking, _question) = (false, null);
+
+            // An Answer Only Reaches The Question It Was Asked For
+            if (Sharing.Question == question)
+            {
                 Sharing.Answer(answer);
+            }
+            else if (Sharing.State == ShareState.Asking)
+            {
+                OnChanged();
             }
         });
     }

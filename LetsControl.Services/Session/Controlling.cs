@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
@@ -72,14 +73,17 @@ public sealed class Controlling
         }
 
         _page = page;
-        _stop = new CancellationTokenSource();
-        var stop = _stop.Token;
+        var stopping = new CancellationTokenSource();
+        _stop = stopping;
+        var stop = stopping.Token;
         using var self = DotNetObjectReference.Create(this);
         var used = false;
+        Peer? joined = null;
         try
         {
             Set(ControlState.Connecting);
-            await using var peer = await Peer.JoinAsync(UserSettings.Load().ServerUri, room, stop);
+            var peer = await Peer.JoinAsync(UserSettings.Load().ServerUri, room, stop);
+            joined = peer;
 
             // Joined, The Relay Never Lets Anyone Use This Code Again
             used = true;
@@ -109,20 +113,16 @@ public sealed class Controlling
                 "letsControl.view",
                 stop,
                 self,
-                peer.IceServers,
+                AppInfo.IceServers,
                 ControlAllowed
             );
             _ = ForwardSignalsAsync(peer, _ended, offered, stop);
 
-            // They May Still Be Picking A Screen, However Long
-            await Task.WhenAny(offered.Task, _ended.Task).WaitAsync(stop);
-
-            // Then Connected Within Half A Minute, Or Not At All
-            var connecting = await Task.WhenAny(
-                _connected.Task,
-                _ended.Task,
-                Task.Delay(s_connectLimit, stop)
-            );
+            // Their Offer, Then Connected, Within Half A Minute
+            var limit = Task.Delay(s_connectLimit, stop);
+            await Task.WhenAny(offered.Task, _ended.Task, limit);
+            stop.ThrowIfCancellationRequested();
+            var connecting = await Task.WhenAny(_connected.Task, _ended.Task, limit);
             if (connecting != _connected.Task)
             {
                 // Disconnect Pressed Meanwhile Needs No Message
@@ -212,20 +212,10 @@ public sealed class Controlling
         }
         finally
         {
-            if (IsBusy)
-            {
-                await page.CallAsync("letsControl.stop");
-            }
-
-            // A Resumed Link Replaced The First, It Closes Too
-            if (_peer is { } resumed)
-            {
-                await resumed.DisposeAsync();
-            }
-
+            // Over At Once, Keys Return Before Links Close
+            var wasBusy = IsBusy;
+            var resumed = _peer;
             _peer = null;
-            _stop.Dispose();
-            _stop = null;
             ControlAllowed = false;
             ActualSize = false;
             Asked = false;
@@ -234,7 +224,29 @@ public sealed class Controlling
             SoundShared = false;
             SoundMuted = false;
             _partnerLeft = false;
+            _resuming = false;
             Set(ControlState.Off);
+            if (wasBusy)
+            {
+                await page.CallAsync("letsControl.stop");
+            }
+
+            // A Resumed Link Replaced The First, Both Close
+            if (resumed is not null)
+            {
+                await resumed.DisposeAsync();
+            }
+
+            if (joined is not null)
+            {
+                await joined.DisposeAsync();
+            }
+
+            stopping.Dispose();
+            if (_stop == stopping)
+            {
+                _stop = null;
+            }
         }
 
         return used;
@@ -541,6 +553,13 @@ public sealed class Controlling
             if (peer == _peer && exception is RelayClosedException { PartnerLeft: true })
             {
                 _partnerLeft = true;
+            }
+
+            // A Message That Fails Its Seal Ends The Session
+            if (peer == _peer && exception is CryptographicException)
+            {
+                s_logger.Warn("Refused A Changed Message");
+                ended.TrySetResult("lost");
             }
 
             if (State != ControlState.Live)
