@@ -159,7 +159,7 @@
     let refreshedAt = 0;
 
     // Only These Kinds Reach The App, Each Under 16 KB
-    const inputKinds = ["move", "point", "down", "up", "wheel", "key", "text", "ask"];
+    const inputKinds = ["move", "point", "down", "up", "wheel", "key", "ask"];
     const mostInput = 16 * 1024;
 
     // No Late Move Undoes A Newer One, No Flood Lands
@@ -538,9 +538,6 @@
 
         // Sharer: Tells The Helper Whether Their Input Counts Now
         setControl: (allowed) => say({ kind: "control", allowed }),
-
-        // Helper: Typed On Their PC As Characters, Whatever Their Layout
-        typeText: (text) => control && !paused && !lost && say({ kind: "text", text }),
 
         // Helper: A Key The App Caught Before Windows Could
         key: (code, down) => pressKey(code, down),

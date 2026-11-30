@@ -12,7 +12,7 @@ public partial class AllowDialog
 
     private readonly long _shown = Stopwatch.GetTimestamp();
 
-    // The Window Came Forward, The Guard Counts From Later
+    // Brought Forward By The App, The Guard Counts From Later
     private static long s_forwardAt;
 
     [CascadingParameter]

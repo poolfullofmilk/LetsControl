@@ -287,12 +287,6 @@ public sealed class Controlling
         Changed?.Invoke();
     }
 
-    public Task TypeAsync(string text)
-    {
-        // Their PC Types It, Whatever Keyboard Layout Either Has
-        return _page?.CallAsync("letsControl.typeText", text) ?? Task.CompletedTask;
-    }
-
     public Task SendKeyAsync(string code, bool down)
     {
         // A Key Windows Would Catch, Caught First And Sent Over

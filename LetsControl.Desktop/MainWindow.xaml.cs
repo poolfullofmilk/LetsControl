@@ -74,7 +74,6 @@ public partial class MainWindow : Window
         // The Question In Front, Its Card Has Done Its Job
         Activated += (_, _) =>
         {
-            AllowDialog.CameForward();
             CloseCard();
             RefuseTheirSwitch();
         };
@@ -106,6 +105,8 @@ public partial class MainWindow : Window
 
     public void ShowInFront()
     {
+        // Brought Forward By The App, The Question's Guard Starts Again
+        AllowDialog.CameForward();
         Show();
         if (WindowState == WindowState.Minimized)
         {

@@ -13,7 +13,6 @@ public sealed record RemoteInput(
     double DeltaY,
     string? Code,
     bool Down,
-    string? Text,
     bool Hidden
 );
 
@@ -31,13 +30,9 @@ public static partial class InputInjector
     private const uint Extended = 0x1;
     private const uint KeyUp = 0x2;
     private const uint ScanCode = 0x8;
-    private const uint Unicode = 0x4;
 
     // On Every Input Sent Here, So The Bar Knows Theirs
     public const uint Marker = 0x4C435254;
-
-    // A Pasted Text Types This Much At Most
-    public const int MostText = 2000;
 
     // A Wheel Notch, And The Most One Message May Turn
     private const int Notch = 120;
@@ -240,7 +235,6 @@ public static partial class InputInjector
             case "wheel":
                 return GetCursorPos(out var point) && CoversPoint(point.X, point.Y);
             case "key" when input.Down:
-            case "text":
                 return IsOwnWindow(GetForegroundWindow());
             default:
                 return false;
@@ -278,16 +272,6 @@ public static partial class InputInjector
             && GetWindowThreadProcessId(root, out var process) != 0
             && process == Environment.ProcessId
             && (GetWindowLongPtrW(root, -20) & NoActivate) == 0;
-    }
-
-    public static void Type(string text)
-    {
-        // Typed As Characters, So Any Keyboard Layout Reads The Same
-        ReleaseAll();
-        foreach (var input in TextInputs(text))
-        {
-            Send(input);
-        }
     }
 
     public static (int X, int Y) PixelOf(ScreenBounds screen, double x, double y)
@@ -383,38 +367,6 @@ public static partial class InputInjector
         return double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
     }
 
-    private static IEnumerable<Input> TextInputs(string text)
-    {
-        // New Lines Press Enter, Tabs Press Tab, Returns Are Dropped
-        foreach (var character in Shortened(text))
-        {
-            if (character is '\r')
-            {
-                continue;
-            }
-
-            var (virtualKey, scan, flags) = character switch
-            {
-                '\n' => ((ushort)0, (ushort)0x1C, ScanCode),
-                '\t' => ((ushort)0, (ushort)0x0F, ScanCode),
-                _ => ((ushort)0, (ushort)character, Unicode),
-            };
-            yield return Key(virtualKey, scan, flags);
-            yield return Key(virtualKey, scan, flags | KeyUp);
-        }
-    }
-
-    public static string Shortened(string text)
-    {
-        // Never Half An Emoji At The Cut
-        if (text.Length <= MostText)
-        {
-            return text;
-        }
-
-        return text[..(char.IsHighSurrogate(text[MostText - 1]) ? MostText - 1 : MostText)];
-    }
-
     private static int WheelOf(double units)
     {
         return double.IsFinite(units)
@@ -478,11 +430,6 @@ public static partial class InputInjector
             && Share(double.NaN) == 0
             && Share(2) == 1
             && WheelOf(1e9) == MostWheel
-            && TextInputs("a\r\n\u00E9").Count() == 6
-            && TextInputs(new string('x', MostText + 5)).Count() == MostText * 2
-            && Shortened(new string('x', MostText - 1) + "\U0001F600").Length == MostText - 1
-            && TextInputs("\n").First().Data.Keyboard is { Scan: 0x1C, Flags: ScanCode }
-            && TextInputs("\u00E9").Last().Data.Keyboard is { Scan: 0xE9, Flags: Unicode | KeyUp }
             && CodeOf(0x5B, true, 0x5B) == "MetaLeft"
             && CodeOf(0x0F, false, 0x09) == "Tab"
             && CodeOf(0x21D, false, 0xA2) == "ControlLeft"

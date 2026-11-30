@@ -22,15 +22,7 @@
                 {
                     <PictureQuality />
                 }
-                @if (Controlling.ControlAllowed)
-                {
-                    @* Type Text Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.Keyboard"
-                                Text="Type Text"
-                                Disabled="@(Controlling.State != ControlState.Live)"
-                                OnClick="TypeTextAsync" />
-                }
-                else
+                @if (!Controlling.ControlAllowed)
                 {
                     @* Ask Button *@
                     <IconButton Icon="@Icons.Material.Rounded.Mouse"

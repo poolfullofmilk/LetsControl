@@ -11,7 +11,7 @@
 - You say yes every time: View Only or Allow Control, and you can take control back at any moment
 - When someone enters your code, a card at the top of your screen says so, even with LetsControl behind other windows
 - A red frame and a bar with the time show while your screen is shared, with Pause and Stop Sharing one click away; its arrow tucks it into the corner
-- While they only watch, a dot shows where they point; with control every key goes to your PC, the Windows key and Alt+Tab included, and they can type text in one go
+- While they only watch, a dot shows where they point; with control every key goes to your PC, the Windows key and Alt+Tab included
 - A changed network or a short drop does not end the session, it picks up again by itself
 - Fast and sharp: the two PCs talk directly, at your screen's own resolution and up to 100 frames a second whenever anything moves, both shown on the helper's side; a still screen turns sharp and the cursor is drawn on the helper's side, so it never blurs or lags
 - Share your PC's sound as well when you want, for a video or a call, off until you turn it on

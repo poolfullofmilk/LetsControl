@@ -36,9 +36,6 @@ public sealed class Sharing
     // Your Own Mouse Holds Theirs Back This Long
     private static readonly TimeSpan s_yourTurn = TimeSpan.FromSeconds(1);
 
-    // Typed Text Lands Once A Second At Most
-    private static readonly TimeSpan s_typeEvery = TimeSpan.FromSeconds(1);
-
     // A Request For Control Shows On The Bar This Long
     private static readonly TimeSpan s_askShown = TimeSpan.FromMinutes(1);
 
@@ -69,7 +66,6 @@ public sealed class Sharing
     private bool _heldBack;
     private long _yoursUntil;
     private long _theirsAt;
-    private long _typedAt;
     private long _askedAt;
 
     public ShareState State { get; private set; }
@@ -411,20 +407,6 @@ public sealed class Sharing
         }
 
         _theirsAt = Stopwatch.GetTimestamp();
-        if (input is { Kind: "text", Text: { } text })
-        {
-            // A Flood Of Text Never Ties Up The Window
-            if (_typedAt != 0 && Stopwatch.GetElapsedTime(_typedAt) < s_typeEvery)
-            {
-                s_logger.Warn("Refused Their Text Too Soon");
-                return;
-            }
-
-            _typedAt = _theirsAt;
-            InputInjector.Type(text);
-            s_logger.Info($"Typed {InputInjector.Shortened(text).Length} Characters");
-            return;
-        }
 
         if (input.Kind is "move" or "down" or "up")
         {
@@ -1002,7 +984,6 @@ public sealed class Sharing
         _peer = null;
         _resuming = false;
         _theirsAt = 0;
-        _typedAt = 0;
         Code = null;
         ControlAllowed = false;
         AskingToKeep = false;

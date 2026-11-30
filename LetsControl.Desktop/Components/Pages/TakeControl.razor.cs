@@ -1,6 +1,5 @@
 using LetsControl.Data.Enums;
 using LetsControl.Data.Helpers;
-using LetsControl.Desktop.Components.Shared.Dialogs;
 using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -16,9 +15,6 @@ public partial class TakeControl : IDisposable
 
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
-
-    [Inject]
-    public required IDialogService DialogService { get; set; }
 
     private string? _code;
 
@@ -48,17 +44,6 @@ public partial class TakeControl : IDisposable
         {
             _code = null;
         }
-    }
-
-    private async Task TypeTextAsync()
-    {
-        if (await TypeTextDialog.AskAsync(DialogService) is { Length: > 0 } text)
-        {
-            await Controlling.TypeAsync(text);
-        }
-
-        // Typed Or Not, The Keyboard Goes Back To Their Picture
-        await Controlling.FocusPictureAsync();
     }
 
     public void Dispose()

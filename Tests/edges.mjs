@@ -387,17 +387,19 @@ const guard = () => {
     const title = ps(`$t = New-Object System.Text.StringBuilder 256; [E.U]::GetWindowTextW([E.U]::GetForegroundWindow(), $t, 256) | Out-Null; $t.ToString()`);
     if (title !== typingTitle) throw new Error(`the test box is not in front (${title}), nothing typed`);
 };
-// Type Turns On Once Blazor Has The Text, Not Before
-const typeReady = () => helper.until(`[...document.querySelectorAll(".mud-dialog button")].some((each) => each.innerText.trim() === "Type" && !each.disabled)`, 5).catch(() => null);
-const typeText = async (text) => {
-    await helperButton("Type Text");
-    await helper.until(`!!document.querySelector(".mud-dialog textarea")`, 10);
-    await helper.evaluate(`document.querySelector(".mud-dialog textarea").focus()`);
-    await helper.send("Input.insertText", { text });
-    await typeReady();
+// Typed Key By Key On Their Picture, Shift For Capitals
+const codeOf = (character) => (character === " " ? "Space" : character === "\n" ? "Enter" : character === "\t" ? "Tab" : /\d/.test(character) ? `Digit${character}` : `Key${character.toUpperCase()}`);
+const typeKeys = async (text) => {
     guard();
-    await helper.clickText(".mud-dialog button", "Type");
-    await helper.until(`!document.querySelector(".mud-dialog")`, 5).catch(() => null);
+    await helper.evaluate(`document.querySelector(".remote").focus()`);
+    for (const character of text) {
+        const capital = /[A-Z]/.test(character);
+        if (capital) await shift("rawKeyDown");
+        await helper.send("Input.dispatchKeyEvent", { type: "rawKeyDown", code: codeOf(character) });
+        await helper.send("Input.dispatchKeyEvent", { type: "keyUp", code: codeOf(character) });
+        if (capital) await shift("keyUp");
+    }
+    await wait(150);
 };
 const press = async (key) => {
     if (key !== "Escape") guard();
@@ -605,21 +607,16 @@ const groups = [
             const cleared = await poll(() => barSays("In Control") && !barLit("Take Back Control"), 5);
             check("asking for control shows on the bar", pressed && asking && waits && given && cleared, `asked ${asking}, button waits ${waits}, given ${given}, cleared ${cleared}`);
 
-            // Typed Text Leaves Their Page, Kept From The Sharer
-            const logStart = sharerLog().length;
+            // A Key Leaves Their Page As Pressed, Kept From Them
             await muzzle();
-            await helperButton("Type Text");
-            await helper.until(`!!document.querySelector(".mud-dialog textarea")`, 10);
-            await helper.evaluate(`document.querySelector(".mud-dialog textarea").focus()`);
-            await helper.send("Input.insertText", { text: "Hello there" });
-            await typeReady();
-            await helper.clickText(".mud-dialog button", "Type");
-            await helper.until(`window.__sent.some((each) => each.kind === "text")`, 5).catch(() => null);
+            await helper.evaluate(`document.querySelector(".remote").focus()`);
+            await helper.send("Input.dispatchKeyEvent", { type: "rawKeyDown", code: "KeyH" });
+            await helper.send("Input.dispatchKeyEvent", { type: "keyUp", code: "KeyH" });
+            await helper.until(`window.__sent.filter((each) => each.code === "KeyH").length === 2`, 5).catch(() => null);
             const sent = await unmuzzle();
-            const text = sent.find((each) => each.kind === "text")?.text;
-            const typedThere = sharerLog().slice(logStart).includes("Typed ");
+            const keyed = sent.filter((each) => each.kind === "key" && each.code === "KeyH").map((each) => each.down).join();
             const picture = await helper.until(`[...document.querySelectorAll(".mud-chip")].map((each) => each.innerText.trim()).find((each) => each.includes("×"))`, 5).catch(() => "none");
-            check("typed text leaves the helper's page as sent", text === "Hello there" && !typedThere && /^\d+ × \d+ · /.test(picture ?? ""), `text ${text}, typed on the sharer ${typedThere}, picture chip ${picture}`);
+            check("a key leaves the helper's page as pressed", keyed === "true,false" && /^\d+ × \d+ · /.test(picture ?? ""), `sent ${keyed}, picture chip ${picture}`);
             await switchControl();
             await chipIs("View Only");
 
@@ -693,9 +690,9 @@ const groups = [
 
             // Typed Text And Keys Reach The Box
             await clickTypist();
-            await typeText("Hello there, ünïcödé €\nLine two\tTabbed");
+            await typeKeys("Hello there 42\nLine two\tTabbed");
             for (const key of ["KeyX", "Backspace", "KeyY"]) await press(key);
-            const typedWant = "Hello there, ünïcödé €\r\nLine two\tTabbedy";
+            const typedWant = "Hello there 42\r\nLine two\tTabbedy";
             const typed = await boxReads(typedWant);
             check("typed text and keys reach a text box on their screen", typed, `got ${JSON.stringify(boxText())}`);
 
@@ -728,7 +725,7 @@ const groups = [
             clearBox();
             await clickTypist();
             const line = "drag across this line of text";
-            await typeText(line);
+            await typeKeys(line);
             await boxReads(line);
             const box = typistBox();
             const [startX, startY] = shareOf(screen, box.left + 14, box.top + 58);
@@ -781,20 +778,19 @@ const groups = [
             await chipIs("In Control");
             await wait(500);
             await clickTypist();
-            await typeText("after");
+            await typeKeys("after");
             const onlyAfter = await boxReads("after");
             check("nothing they send lands while paused or only watching", onlyAfter, `the box reads ${JSON.stringify(boxText())}`);
 
-            // Typed Text Stops At 2000 Characters
+            // A Forged Text Message Types Nothing Since Type Text Went
             clearBox();
             await clickTypist();
             guard();
             await forge({ kind: "text", text: "y".repeat(2500) });
-            await poll(() => boxText().length >= 2000, 8);
-            // Anything Past The Limit Would Follow At Once
-            await wait(700);
+            // Text That Landed Would Show Within A Second
+            await wait(1000);
             const arrived = boxText().length;
-            check("typed text stops at 2000 characters", arrived === 2000, `${arrived} characters arrived`);
+            check("a forged text message types nothing", arrived === 0, `${arrived} characters arrived`);
 
             // Held Keys Let Go When Control Is Taken Back
             guard();
