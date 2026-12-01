@@ -26,7 +26,7 @@ The build and publish notes, the demo and how it is made, the README and how a r
 
 ## The Demo
 
-- `Demo/Demo.webp`, the README's one picture, and `Demo/Demo-Full.webp` beside it, the same frames at full resolution (each screen at its own 2560 x 1440, 5333 x 1733 in all, about 2 MB), which the README links to, the owner's ask of 28 November 2026 (`So I have a more HD experience at full resolution`): two screens side by side, labelled `Sharing PC` (a red dot) and `Helping PC` (a light blue dot), the whole story in about 19 s: the helper types the code the sharer shows, the sharer allows control, both sides go live with the frame and bar on the sharing PC, the helper turns Night Light on remotely and the stage warms, the sharer stops from the bar, both sides reset. Until 28 November 2026 the switch was `Office Wi-Fi`, which read as the session's own network changing, and the bar going a moment later looked like a dropped link rather than Stop Sharing.
+- `Demo/Demo.webp`, the README's one picture, with no link beside it: `Demo/Demo-Full.webp`, the same frames at full resolution (28 November 2026), went with its README link on 1 December 2026, the owner's pick. It shows two screens side by side, labelled `Sharing PC` (a red dot) and `Helping PC` (a light blue dot), the whole story in about 19 s: the helper types the code the sharer shows, the sharer allows control, both sides go live with the frame and bar on the sharing PC, the helper turns Night Light on remotely and the stage warms, the sharer stops from the bar, both sides reset. Until 28 November 2026 the switch was `Office Wi-Fi`, which read as the session's own network changing, and the bar going a moment later looked like a dropped link rather than Stop Sharing.
 - Made on the owner's PC by the repo's scripts, with the relay on Azure and nobody touching the PC (each pass takes the screen for about a minute). Python 3.13 and Pillow must be on `PATH` (installed for the user on 26 November 2026; Windows' `python` alias otherwise opens the Store):
 
 ```powershell
@@ -36,12 +36,9 @@ powershell -File Tests\Demo\Set-Stage.ps1
 node Tests\Demo\demo.mjs record "$env:TEMP\LetsControl Tests\pass2"
 powershell -File Tests\Demo\Set-Stage.ps1 -Stop
 python Tests\Demo\compose.py "$env:TEMP\LetsControl Tests\pass2" "$env:TEMP\LetsControl Tests\pass1" Demo\Demo.webp LetsControl.Desktop\Icon.ico
-$env:DEMO_ZOOM = "3.3333333"
-python Tests\Demo\compose.py "$env:TEMP\LetsControl Tests\pass2" "$env:TEMP\LetsControl Tests\pass1" Demo\Demo-Full.webp LetsControl.Desktop\Icon.ico
-$env:DEMO_ZOOM = $null
 ```
 
-- `DEMO_ZOOM` draws the same layout bigger: 2560 / 768 puts each screen at its native pixels, unscaled, and takes about 80 s and 6 GB of memory, since Pillow holds every frame before writing; 1 is the README size.
+- `compose.py` still reads `DEMO_ZOOM`, which draws the same layout bigger (2560 / 768 is each screen at its native pixels, about 80 s and 6 GB of memory); 1, the default, is the README size.
 
 - `Set-Stage.ps1` builds Debug, opens `stage.html` full screen on the main monitor in Edge InPrivate (a fresh Edge profile signed itself in with the owner's Microsoft account and covered the screen with a sync dialog on 26 November 2026), starts the sharer centred on the main monitor (62.5% by 69.5% of it) and the helper on another monitor, sharing `Screen 1`. The stage scales its 1080p layout to any screen (`zoom` from `innerWidth / 1536`).
 - Pass 1 (`bar`) runs the story with the bar kept in captures and films the screen ten times a second (`grab.py`), then photographs it once (`peek.py`, `bar.json`) and stays live 3 s longer than pass 2 will, so every live frame of pass 2 has a bar frame. Pass 2 (`record`) runs it again with the bar kept out of captures, as people see it, filming the sharing screen and the helper's page (`Page.startScreencast`), and moving the real pointer for the sharer's own clicks (`Move-Pointer.ps1`).

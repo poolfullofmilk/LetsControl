@@ -97,7 +97,7 @@ A Debug build uses `LetsControl Debug` for all of these (`AppInfo.FolderName`). 
 The owner's standing rules for LetsControl, on top of the shared `CLAUDE.md`:
 
 - LetsClip is the reference for everything: stack, theme, components, rules, docs and how a round runs. Everything super simple, super consistent and super stable. A remark about one place is a rule for every place.
-- MIT licensed (`LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`). On 26 November 2026 the owner asked to switch only this repository for now, not the owner's others.
+- MIT licensed (`LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`). Since 1 December 2026 every licensed repository of the owner's is MIT too.
 - Windows 11 only, like LetsClip: nothing is written, tested or fixed for older Windows, and it is never mentioned.
 - Safety first, by design and never to be added: no tray, no start with Windows, no service, no driver, no URI handler, no accounts, no unattended access, no stored secrets, no file transfer. Closing the window ends every session; nothing listens while LetsControl is closed.
 - The consent dialog never shows a name the helper typed: an unverified name such as "Microsoft Support" is a scam tool. It warns instead.
