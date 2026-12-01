@@ -122,3 +122,11 @@ The owner's standing rules for LetsControl, on top of the shared `CLAUDE.md`:
 - Never as administrator: LetsControl refuses to start elevated, since the helper's input would then reach every elevated app (30 November 2026).
 - Agents are fine when used efficiently, the owner's word of 30 November 2026 (`you can use agents, as long as you do it efficiently and smart`): few of them, each given a distinct slice and the context it needs, no two doing the same work, and every finding checked in the code before anyone reports or acts on it. An agent that writes files leaves them LF, so check line endings after it.
 - Set aside on 27 November 2026: TURN again (`I don't want an extra layer for now, but it is important for the future`), code signing (`it costs too much and is too much work`), other languages.
+
+## Every Repository Of The Owner's
+
+The owner's rules of 1 December 2026, the same section in every repository's `CLAUDE.md`:
+
+- The README matches the owner's other repositories: the title, at most one picture (a screenshot or the demo, nothing else), then `Features`, `Quick start`, `⚠️ Important` and `Technical details`, a handful of short bullets each with no end punctuation. Every Features bullet starts with a verb (`Keeps`, `Shows`). The last Technical details bullet is the licence, `MIT, see [LICENSE.txt](LICENSE.txt)`. A downloaded exe gets this Important line word for word: `Windows may warn on the first run since the app is not signed: More info, then Run anyway`.
+- The repository's description on GitHub is one or two sentences: what the app is, then what it does best.
+- One workflow run stays visible in Actions. After every push, cancel the runs it started and delete them (`gh run cancel <id>`, `gh run delete <id>`); a run that makes a release, such as a tag's, finishes first. Then delete every run but the newest: `gh run list -L 100 --json databaseId -q '.[1:][].databaseId' | xargs -rn1 gh run delete`.
