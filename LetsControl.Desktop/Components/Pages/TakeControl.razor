@@ -24,33 +24,38 @@
                 @if (!Controlling.ControlAllowed)
                 {
                     @* Ask Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.Mouse"
-                                Text="Ask for Control"
-                                Disabled="@(Controlling.State != ControlState.Live || Controlling.Asked)"
-                                OnClick="Controlling.AskForControlAsync" />
+                    <HeaderAction Icon="@Icons.Material.Rounded.Mouse"
+                                  Label="Ask"
+                                  Text="Ask for Control"
+                                  Disabled="@(Controlling.State != ControlState.Live || Controlling.Asked)"
+                                  OnClick="Controlling.AskForControlAsync" />
                 }
                 @if (Controlling.SoundShared)
                 {
                     @* Mute Button *@
-                    <IconButton Icon="@(Controlling.SoundMuted ? Icons.Material.Rounded.VolumeOff : Icons.Material.Rounded.VolumeUp)"
-                                Text="@(Controlling.SoundMuted ? "Unmute Their Sound" : "Mute Their Sound")"
-                                OnClick="@(() => Controlling.SetMutedAsync(!Controlling.SoundMuted))" />
+                    <HeaderAction Icon="@(Controlling.SoundMuted ? Icons.Material.Rounded.VolumeOff : Icons.Material.Rounded.VolumeUp)"
+                                  Label="@(Controlling.SoundMuted ? "Unmute" : "Mute")"
+                                  Text="@(Controlling.SoundMuted ? "Unmute Their Sound" : "Mute Their Sound")"
+                                  OnClick="@(() => Controlling.SetMutedAsync(!Controlling.SoundMuted))" />
                 }
                 @* Size Button *@
-                <IconButton Icon="@(Controlling.ActualSize ? Icons.Material.Rounded.FitScreen : Icons.Material.Rounded.ZoomIn)"
-                            Text="@(Controlling.ActualSize ? "Fit to Window" : "Actual Size")"
-                            Disabled="@(Controlling.State != ControlState.Live)"
-                            OnClick="@(() => Controlling.SetActualSizeAsync(!Controlling.ActualSize))" />
+                <HeaderAction Icon="@(Controlling.ActualSize ? Icons.Material.Rounded.FitScreen : Icons.Material.Rounded.ZoomIn)"
+                              Label="@(Controlling.ActualSize ? "Fit" : "Actual")"
+                              Text="@(Controlling.ActualSize ? "Fit to Window" : "Actual Size")"
+                              Disabled="@(Controlling.State != ControlState.Live)"
+                              OnClick="@(() => Controlling.SetActualSizeAsync(!Controlling.ActualSize))" />
                 @* Full Screen Button *@
-                <IconButton Icon="@Icons.Material.Rounded.Fullscreen"
-                            Text="Full Screen"
-                            Disabled="@(Controlling.State != ControlState.Live)"
-                            OnClick="Controlling.FullScreenAsync" />
+                <HeaderAction Icon="@Icons.Material.Rounded.Fullscreen"
+                              Label="Fullscreen"
+                              Text="Full Screen"
+                              Disabled="@(Controlling.State != ControlState.Live)"
+                              OnClick="Controlling.FullScreenAsync" />
                 @* Disconnect Button *@
-                <IconButton Icon="@Icons.Material.Rounded.CallEnd"
-                            Text="Disconnect"
-                            Color="Color.Error"
-                            OnClick="Controlling.StopAsync" />
+                <HeaderAction Icon="@Icons.Material.Rounded.CallEnd"
+                              Label="Disconnect"
+                              Text="Disconnect"
+                              Color="Color.Error"
+                              OnClick="Controlling.StopAsync" />
             </TitleContent>
             <ChildContent>
                 @* Remote Screen *@
@@ -84,7 +89,12 @@
                 @if (Peer.Outdated)
                 {
                     @* Update Panel *@
-                    <UpdatePanel />
+                    <UpdatePanel Name="@AppInfo.DisplayName"
+                                 Text="This version is out of date, get the new one to keep going"
+                                 ButtonText="Get the New Version"
+                                 Icon="@Icons.Material.Rounded.Download"
+                                 OnClick="() => Explorer.Open(AppInfo.ReleasesPage)"
+                                 Class="fade-in" />
                 }
                 else
                 {

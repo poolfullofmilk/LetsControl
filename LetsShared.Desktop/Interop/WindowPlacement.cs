@@ -2,9 +2,8 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
-using LetsControl.Data.ViewModels;
 
-namespace LetsControl.Desktop.Interop;
+namespace LetsShared.Desktop.Interop;
 
 public static partial class WindowPlacement
 {

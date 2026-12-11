@@ -224,7 +224,17 @@
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "LetsControl.Data": "[1.0.0, )",
+          "LetsShared.Desktop": "[1.0.0, )",
           "Microsoft.JSInterop": "[11.0.0, )",
+          "NLog": "[6.2.2, )"
+        }
+      },
+      "letsshared.desktop": {
+        "type": "Project",
+        "dependencies": {
+          "LetsShared.Look": "[1.0.0, )",
+          "Microsoft.AspNetCore.Components.Web": "[11.0.0, )",
+          "Microsoft.Web.WebView2": "[1.0.4370.26, )",
           "NLog": "[6.2.2, )"
         }
       },

@@ -23,7 +23,7 @@ public partial class AllowDialog
         Action<IDialogReference> shown
     )
     {
-        // Closed With Its X Or From Outside, It Says No
+        // Closed With Escape Or From Outside, It Says No
         var dialog = await dialogService.ShowAsync<AllowDialog>(
             (string?)null,
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true }

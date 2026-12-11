@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
 using NLog;
 
-namespace LetsControl.Desktop.Components.Layout;
+namespace LetsShared.Desktop.Components;
 
 public sealed class SelfHealingBoundary : ErrorBoundary
 {
@@ -16,6 +16,10 @@ public sealed class SelfHealingBoundary : ErrorBoundary
     [Inject]
     public required NavigationManager NavigationManager { get; set; }
 
+    // The Home Page, Relative To The Base
+    [Parameter]
+    public string Home { get; set; } = "";
+
     protected override Task OnErrorAsync(Exception exception)
     {
         s_logger.Error(exception, "Failed In A Page");
@@ -24,7 +28,7 @@ public sealed class SelfHealingBoundary : ErrorBoundary
             return Task.CompletedTask;
         }
 
-        // Back To Allow Control, Once The Boundary Holds The Error
+        // Back Home, Once The Boundary Holds The Error
         _lastHealed = DateTime.UtcNow;
         _ = InvokeAsync(async () =>
         {
@@ -36,14 +40,14 @@ public sealed class SelfHealingBoundary : ErrorBoundary
 
     public void BackHome()
     {
-        if (NavigationManager.ToBaseRelativePath(NavigationManager.Uri) is "")
+        if (NavigationManager.ToBaseRelativePath(NavigationManager.Uri) == Home)
         {
             Recover();
             return;
         }
 
         NavigationManager.LocationChanged += OnArrived;
-        NavigationManager.NavigateTo("");
+        NavigationManager.NavigateTo(Home);
     }
 
     private void OnArrived(object? sender, LocationChangedEventArgs eventArgs)

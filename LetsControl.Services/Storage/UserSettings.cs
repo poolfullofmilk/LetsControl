@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using LetsControl.Data.Helpers;
-using LetsControl.Data.ViewModels;
+using LetsShared.Desktop;
 using NLog;
 
 namespace LetsControl.Services.Storage;

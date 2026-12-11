@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using NLog;
 
-namespace LetsControl.Desktop.Interop;
+namespace LetsShared.Desktop.Interop;
 
 public static class Explorer
 {
@@ -19,7 +19,21 @@ public static class Explorer
         // A File Or Folder In Its Default App, Through Explorer
         try
         {
-            Process.Start(new ProcessStartInfo(s_explorer, $"\"{target}\""))?.Dispose();
+            var start = new ProcessStartInfo(s_explorer, $"\"{target}\"");
+
+            // What It Opens Never Inherits This App's WebView2 Profile
+            foreach (
+                var name in start
+                    .Environment.Keys.Where(key =>
+                        key.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)
+                    )
+                    .ToList()
+            )
+            {
+                start.Environment.Remove(name);
+            }
+
+            Process.Start(start)?.Dispose();
         }
         catch (Win32Exception exception)
         {

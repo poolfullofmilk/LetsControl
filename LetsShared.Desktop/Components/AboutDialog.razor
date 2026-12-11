@@ -1,0 +1,37 @@
+<MudDialog>
+
+    <TitleContent>
+        <DialogTitle Text="About"
+                     Dialog="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3"
+                  AlignItems="AlignItems.Start">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.h5">@Name</MudText>
+                <MudText Typo="Typo.body2"
+                         Class="mud-text-secondary">
+                    @Version
+                </MudText>
+                @if (Detail is { } detail)
+                {
+                    <MudText Typo="Typo.body2"
+                             Class="mud-text-secondary">
+                        @detail
+                    </MudText>
+                }
+            </MudStack>
+            <MudText Typo="Typo.body2"
+                     Class="text-relaxed">
+                @Description
+            </MudText>
+            @* Notices Link *@
+            <MudLink Typo="Typo.body2"
+                     Color="Color.Info"
+                     OnClick="OpenNotices">
+                Third Party Notices
+            </MudLink>
+        </MudStack>
+    </DialogContent>
+
+</MudDialog>

@@ -13,6 +13,7 @@ using LetsControl.Desktop.Interop;
 using LetsControl.Services.Session;
 using LetsControl.Services.Sound;
 using LetsControl.Services.Storage;
+using LetsShared.Desktop.Interop;
 using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.AspNetCore.Components.WebView.Wpf;
 using Microsoft.Web.WebView2.Core;

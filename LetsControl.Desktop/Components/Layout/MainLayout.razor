@@ -1,121 +1,45 @@
 @inherits LayoutComponentBase
 
-@* Providers *@
-<MudThemeProvider Theme="AppTheme.Custom"
-                  IsDarkMode
-                  DefaultScrollbar />
-<MudPopoverProvider />
-<MudDialogProvider BackdropClick="false"
-                   CloseOnEscapeKey="true" />
-<MudSnackbarProvider />
-
-<MudLayout>
-    <MudAppBar Elevation="4"
-               Style="background-color:color-mix(in srgb, var(--mud-palette-appbar-background) var(--glass-opacity), transparent); backdrop-filter:var(--glass-blur)">
-        <MudStack Row
-                  AlignItems="AlignItems.Center"
-                  Class="mud-width-full px-2"
-                  Spacing="2">
-            <MudText Typo="Typo.h6"
-                     Class="mud-typography-nowrap mr-2">
-                @AppInfo.DisplayName
-            </MudText>
-
-            @* More Menu *@
-            <MudMenu @ref="_moreMenu"
-                     Dense
-                     AnchorOrigin="Origin.BottomLeft"
-                     TransformOrigin="Origin.TopLeft">
-                <ActivatorContent>
-                    @* More Button *@
-                    <IconButton Icon="@Icons.Material.Rounded.MoreVert"
-                                Text="More"
-                                Placement="Placement.Bottom"
-                                OnClick="OpenMoreAsync" />
-                </ActivatorContent>
-                <ChildContent>
-                    @* Open Logs *@
-                    <MudMenuItem Icon="@Icons.Material.Rounded.Description"
-                                 Label="Open Logs Folder"
-                                 OnClick="OpenLogs" />
-                    <MudDivider />
-                    @* About *@
-                    <MudMenuItem Icon="@AppTheme.InfoIcon"
-                                 Label="About"
-                                 OnClick="ShowAboutAsync" />
-                </ChildContent>
-            </MudMenu>
-
-            <MudSpacer />
-
-            @* Session Chip *@
-            @if (SessionText is { } sessionText)
-            {
-                <MudChip T="string"
-                         Icon="@Icons.Material.Rounded.FiberManualRecord"
-                         Color="@(Sharing.IsBusy ? Color.Error : Color.Info)"
-                         Size="Size.Small"
-                         Variant="Variant.Text"
-                         Class="recording">
-                    @sessionText
-                </MudChip>
-            }
-        </MudStack>
-    </MudAppBar>
-
-    @* Main Content *@
-    <MudMainContent Class="page-gutter">
-        <MudStack Row
-                  AlignItems="AlignItems.Start"
-                  Spacing="6">
-            @* Navigation Panel *@
-            @if (!Controlling.IsBusy)
-            {
-                <MudPaper Elevation="4"
-                          Class="rounded-panel pa-2 nav-panel">
-                    <MudNavMenu Color="Color.Info"
-                                Rounded
-                                Margin="Margin.Dense">
-                        @* Allow Control Link *@
-                        <MudNavLink Href=""
-                                    Match="NavLinkMatch.All"
-                                    Icon="@Icons.Material.Rounded.ScreenShare"
-                                    Disabled="@(Controlling.State != ControlState.Off)">
-                            Allow Control
-                        </MudNavLink>
-                        @* Take Control Link *@
-                        <MudNavLink Href="take"
-                                    Match="NavLinkMatch.All"
-                                    Icon="@Icons.Material.Rounded.Mouse"
-                                    Disabled="@(Sharing.State is ShareState.Asking || Sharing.IsBusy)">
-                            Take Control
-                        </MudNavLink>
-                    </MudNavMenu>
-                </MudPaper>
-            }
-
-            @* Page *@
-            <MudElement HtmlTag="section"
-                        Class="main-panel page">
-                <SelfHealingBoundary @ref="_errorBoundary">
-                    <ChildContent>
-                        @Body
-                    </ChildContent>
-                    <ErrorContent Context="exception">
-                        <EmptyState Icon="@Icons.Material.Rounded.Error"
-                                    Color="Color.Error"
-                                    Text="Something went wrong on this page">
-                            @* Recover *@
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Info"
-                                       Size="Size.Small"
-                                       OnClick="() => _errorBoundary?.BackHome()">
-                                Back to Allow Control
-                            </MudButton>
-                        </EmptyState>
-                    </ErrorContent>
-                </SelfHealingBoundary>
-            </MudElement>
-        </MudStack>
-    </MudMainContent>
-</MudLayout>
+<AppShell Name="@AppInfo.DisplayName"
+          HomeText="Back to Allow Control"
+          ShowsNavigation="@(!Controlling.IsBusy)">
+    <BarStart>
+        <MoreMenu LogsFolder="@AppInfo.LogsDirectory"
+                  Name="@AppInfo.DisplayName"
+                  Version="@($"{AppInfo.VersionText} · {AppInfo.Author}")"
+                  Description="Lets someone you trust see and control your screen, only after you say yes" />
+    </BarStart>
+    <BarEnd>
+        @* Session Chip *@
+        @if (SessionText is { } sessionText)
+        {
+            <MudChip T="string"
+                     Icon="@Icons.Material.Rounded.FiberManualRecord"
+                     Color="@(Sharing.IsBusy ? Color.Error : Color.Info)"
+                     Size="Size.Small"
+                     Variant="Variant.Text"
+                     Class="recording">
+                @sessionText
+            </MudChip>
+        }
+    </BarEnd>
+    <Navigation>
+        @* Allow Control Link *@
+        <MudNavLink Href=""
+                    Match="NavLinkMatch.All"
+                    Icon="@Icons.Material.Rounded.ScreenShare"
+                    Disabled="@(Controlling.State != ControlState.Off)">
+            Allow Control
+        </MudNavLink>
+        @* Take Control Link *@
+        <MudNavLink Href="take"
+                    Match="NavLinkMatch.All"
+                    Icon="@Icons.Material.Rounded.Mouse"
+                    Disabled="@(Sharing.State is ShareState.Asking || Sharing.IsBusy)">
+            Take Control
+        </MudNavLink>
+    </Navigation>
+    <ChildContent>
+        @Body
+    </ChildContent>
+</AppShell>

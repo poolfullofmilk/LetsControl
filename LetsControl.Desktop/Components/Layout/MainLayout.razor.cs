@@ -1,7 +1,4 @@
 using LetsControl.Data.Enums;
-using LetsControl.Data.Helpers;
-using LetsControl.Desktop.Components.Shared.Dialogs;
-using LetsControl.Desktop.Interop;
 using LetsControl.Services.Session;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
@@ -17,13 +14,7 @@ public partial class MainLayout : IDisposable
     public required Controlling Controlling { get; set; }
 
     [Inject]
-    public required IDialogService DialogService { get; set; }
-
-    [Inject]
     public required ISnackbar Snackbar { get; set; }
-
-    private SelfHealingBoundary? _errorBoundary;
-    private MudMenu? _moreMenu;
 
     // What Runs Now, Said In The App Bar
     private string? SessionText =>
@@ -54,25 +45,6 @@ public partial class MainLayout : IDisposable
             _ => Severity.Info,
         };
         _ = InvokeAsync(() => Snackbar.Add(text, severity));
-    }
-
-    private Task OpenMoreAsync()
-    {
-        // A MudBlazor Button Keeps Its Press From The Activator
-        return _moreMenu?.ToggleMenuAsync(EventArgs.Empty) ?? Task.CompletedTask;
-    }
-
-    private static void OpenLogs()
-    {
-        Explorer.OpenFolder(AppInfo.LogsDirectory);
-    }
-
-    private async Task ShowAboutAsync()
-    {
-        await DialogService.ShowAsync<AboutDialog>(
-            (string?)null,
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }
-        );
     }
 
     public void Dispose()

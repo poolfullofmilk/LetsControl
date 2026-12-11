@@ -1,6 +1,6 @@
 using Microsoft.Web.WebView2.Wpf;
 
-namespace LetsControl.Desktop.Interop;
+namespace LetsShared.Desktop.Interop;
 
 public sealed class PageWebView : WebView2
 {

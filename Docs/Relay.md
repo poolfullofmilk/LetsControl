@@ -33,18 +33,18 @@ The relay's endpoints and rules, its settings, where it runs on Azure and how to
 | What | Value |
 |---|---|
 | App Service | `LetsControl`, `https://letscontrol.azurewebsites.net`, the app reaches `wss://letscontrol.azurewebsites.net` (`AppInfo.DefaultServer`) |
-| Plan | `LetsWatch`, B1 Linux, Belgium Central, shared with LetsWatch and `kakerank`; a second app on it costs nothing more |
-| Resource group | `LetsWatch` |
+| Plan | `General`, B1 Linux, Belgium Central, shared with LetsWatch and KakeRank; a second app on it costs nothing more |
+| Resource group | `General` (moved from `LetsWatch` on 1 December 2026) |
 | Stack | `dotnet|11`, startup command `dotnet LetsControl.Relay.dll` |
 | Switches | WebSockets on, Always On, HTTPS only, FTPS off, ARR affinity off, container logs to the file system; since 30 November 2026 (H14 of the review) also remote debugging off, minimum TLS 1.3 (it already was; the review assumed 1.2 was unset), basic authentication off for both `scm` and `ftp` (`basicPublishingCredentialsPolicies`, deploys use the Azure CLI's own sign in), and a `CanNotDelete` lock named `LetsControl` on the App Service, the owner's pick (`Add the lock`), so the `azurewebsites.net` name cannot be lost to a stray delete; a lock is not a billed resource |
 | Capacity | 300 connections, about 150 sessions or waiting codes at once (`Limits:Connections`); a waiting code costs about 30 KB once idle (E1) |
 
-- Deploy: `dotnet publish LetsControl.Relay -c Release -o <folder>`, zip the folder's contents, then `az webapp deploy -g General -n LetsControl --src-path <zip> --type zip`. The site restarts in about 30 s (the warm up probe passed after 29 s on 30 November 2026); live sessions carry on, waiting codes get a new one. With basic authentication off the CLI's status poll can keep printing `Starting the site` long after the site started: read `/api/logs/docker` (`az rest --url https://letscontrol.scm.azurewebsites.net/api/logs/docker --resource https://management.core.windows.net/`) for `Site started` instead. Only from the gaming PC: the work laptop's Azure CLI is signed in to the employer's subscriptions, never used for LetsControl.
+- Deploy: `dotnet publish LetsControl.Relay -c Release -o <folder>`, zip the folder's contents, then `az webapp deploy -g General -n LetsControl --src-path <zip> --type zip`. The site restarts in about 30 s (the warm up probe passed after 29 s on 30 November 2026); live sessions carry on, waiting codes get a new one. With basic authentication off the CLI's status poll can keep printing `Starting the site` long after the site started: read `/api/logs/docker` (`az rest --url https://letscontrol.scm.azurewebsites.net/api/logs/docker --resource https://management.core.windows.net/`) for `Site started` instead. From either PC since 11 December 2026: on the work laptop every `az` call names `--subscription "Mijn Azure Abonnement"`, since its default subscription is the employer's.
 - The version gate: after a release is up, set `Update.Latest` in `LetsControl.Relay/appsettings.json` to the released version and deploy once; older copies then show the update panel. Deploying early would refuse every copy before the new one can be downloaded.
 - Check it: `https://letscontrol.azurewebsites.net/` answers `LetsControl Relay`; a host and a join paired, forwarded both ways and refused a second join on 26 November 2026. Container logs: `https://letscontrol.scm.azurewebsites.net/api/logs/docker` with an Azure token.
 - History of the name: first `letscontrol-relay`, then `letscontrol`, then `LetsControl` the same day, the owner's ask (`Docs/History.md`). App Service cannot rename an app; a new one with the same settings replaced it, keeping the address.
 - Never delete the `LetsControl` App Service while released copies exist: an `azurewebsites.net` name is free for anyone to take once its app is gone, and every copy would then talk to a stranger's relay. J-PAKE keeps the sessions themselves safe, but that relay could refuse or watch them.
-- The owner's rule: one App Service for LetsControl in the `LetsWatch` group and nothing else on Azure; a temporary test VM goes in the same group only while needed and is deleted right after.
+- The owner's rule: one App Service for LetsControl in the `General` group and nothing else on Azure; a temporary test VM goes in the same group only while needed and is deleted right after.
 
 ## TURN, Later
 

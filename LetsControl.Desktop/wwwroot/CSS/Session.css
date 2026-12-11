@@ -18,7 +18,6 @@
     font-weight: 700 !important;
     line-height: 1.2 !important;
     letter-spacing: 0.04em !important;
-    font-variant-numeric: tabular-nums;
     user-select: text;
 }
 
@@ -93,11 +92,11 @@
         position: absolute;
         padding: 4px 12px;
         border-radius: var(--radius-pill);
-        background-color: color-mix(in srgb, var(--mud-palette-dark) var(--glass-opacity), transparent);
+        background-color: var(--picture-chip-fill);
         backdrop-filter: var(--glass-blur);
         color: var(--mud-palette-text-primary);
         font-size: var(--mud-typography-caption-size);
-        box-shadow: var(--overlay-shadow);
+        box-shadow: var(--picture-chip-shadow);
         animation: appear var(--fade);
     }
 
@@ -146,4 +145,19 @@
     position: absolute;
     z-index: 1;
     pointer-events: none;
+}
+
+/* When Windows Shows No Animations, The Picture Holds Still */
+@media (prefers-reduced-motion: reduce) {
+    .remote video[data-ready],
+    .remote[data-notice]::after,
+    .remote[data-leaving]::after,
+    .remote[data-hint]::before {
+        animation: none;
+    }
+
+    /* Gone At Once, Not Faded */
+    .remote[data-leaving]:not([data-notice])::after {
+        opacity: 0;
+    }
 }

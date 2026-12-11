@@ -11,7 +11,12 @@
             {
                 case ShareState.Outdated:
                     @* Update Panel *@
-                    <UpdatePanel />
+                    <UpdatePanel Name="@AppInfo.DisplayName"
+                                 Text="This version is out of date, get the new one to keep going"
+                                 ButtonText="Get the New Version"
+                                 Icon="@Icons.Material.Rounded.Download"
+                                 OnClick="() => Explorer.Open(AppInfo.ReleasesPage)"
+                                 Class="fade-in" />
                     break;
                 case ShareState.Offline:
                     @* Offline Panel *@
@@ -63,7 +68,7 @@
                                 <MudSpacer />
                                 @if (Sharing.InviteCode is { } invite)
                                 {
-                                    <MudText Class="session-code fade-in">@SessionCode.Format(invite)</MudText>
+                                    <MudText Class="session-code tabular fade-in">@SessionCode.Format(invite)</MudText>
                                     @* Copy Invite Button *@
                                     <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                                                 Text="Copy Code"
@@ -132,7 +137,7 @@
                                       AlignItems="AlignItems.Center"
                                       Spacing="2"
                                       Class="code-row fade-in">
-                                <MudText Class="session-code">@SessionCode.Format(code)</MudText>
+                                <MudText Class="session-code tabular">@SessionCode.Format(code)</MudText>
                                 @* Copy Button *@
                                 <IconButton Icon="@Icons.Material.Rounded.ContentCopy"
                                             Text="Copy Code"
