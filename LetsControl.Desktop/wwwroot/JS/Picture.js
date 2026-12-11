@@ -44,7 +44,7 @@ window.letsControlPicture = (() => {
     // A Fallen Back Encoder Retries The Better One After This
     const retryFirst = 10_000;
 
-    // Sharer: Encoded Once, Sent Whole And In Order To Every Helper
+    // Sharer: Encoded Once, Sent Whole To Every Helper
     const send = async (width, height, lost) => {
         const first = await firstSupported(0, width, height, 100);
         if (first < 0) return null;
