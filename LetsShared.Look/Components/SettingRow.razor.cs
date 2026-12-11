@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Components;
 
-namespace LetsControl.Desktop.Components.Shared.Common;
+namespace LetsShared.Look.Components;
 
 public partial class SettingRow
 {
@@ -16,4 +16,7 @@ public partial class SettingRow
 
     [Parameter]
     public EventCallback<bool> SwitchChanged { get; set; }
+
+    [Parameter]
+    public bool SwitchDisabled { get; set; }
 }

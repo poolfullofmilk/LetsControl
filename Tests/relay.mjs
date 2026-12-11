@@ -209,6 +209,15 @@ try {
     gone.socket.destroy();
     check("a resume whose partner died frees the first", await closedSoon(waiter, 3000));
 
+    // Both Sides Back At Once Still Meet, Four Times Over
+    const together = await Promise.all(
+        ["01", "23", "45", "67"].flatMap((pairId) => ["sharer", "helper"].map((side) => connect(5081, `resume/${pairId.repeat(32)}/${side}`)))
+    );
+    const met = await Promise.all(together.map((side) => side.next().then((data) => JSON.parse(data).peer === true, () => false)));
+    for (const side of together) side.socket.close();
+    await Promise.all(together.map((side) => closedSoon(side)));
+    check("resumes arriving at once always meet", met.every(Boolean), `${met.filter(Boolean).length} of ${met.length} met`);
+
     // A Close Never Answered Is Cut Off After 5 S
     const silent = await bare(5081, "host");
     while (frames(silent.received).length < 1) await wait(20);

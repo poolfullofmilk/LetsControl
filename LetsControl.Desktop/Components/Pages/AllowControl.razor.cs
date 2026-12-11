@@ -48,7 +48,7 @@ public partial class AllowControl : IDisposable
             StateHasChanged();
 
             // Answered, Timed Out Or Its Helper Gone, It Closes
-            if (Sharing.State != ShareState.Asking)
+            if (!Sharing.IsAsking)
             {
                 _question?.Close();
                 return;
@@ -61,18 +61,15 @@ public partial class AllowControl : IDisposable
 
             _asking = true;
             var question = Sharing.Question;
-            var answer = await AllowDialog.AskAsync(
-                DialogService,
-                shown =>
+            var answer = await AllowDialog.AskAsync(DialogService, shown =>
+            {
+                // Its Helper Gone Before It Showed, It Closes At Once
+                _question = shown;
+                if (!Sharing.IsAsking || Sharing.Question != question)
                 {
-                    // Its Helper Gone Before It Showed, It Closes At Once
-                    _question = shown;
-                    if (Sharing.State != ShareState.Asking || Sharing.Question != question)
-                    {
-                        shown.Close();
-                    }
+                    shown.Close();
                 }
-            );
+            });
             (_asking, _question) = (false, null);
 
             // An Answer Only Reaches The Question It Was Asked For
@@ -80,12 +77,22 @@ public partial class AllowControl : IDisposable
             {
                 Sharing.Answer(answer);
             }
-            else if (Sharing.State == ShareState.Asking)
+            else if (Sharing.IsAsking)
             {
                 OnChanged();
             }
         });
     }
+
+    private string ControlTitle(Helper helper)
+    {
+        // One Helper Reads As Before, Several By Number
+        return Sharing.Helpers.Count == 1 ? "Allow Control" : $"Let Helper {helper.Number} Control";
+    }
+
+    private bool CanRemove => Sharing.Helpers.Count > 1;
+
+    private bool ShowsInvite => Sharing.Helpers.Count < Sharing.MostHelpers;
 
     private void CopyCode(string code)
     {

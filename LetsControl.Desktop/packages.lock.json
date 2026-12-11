@@ -227,6 +227,13 @@
           "Microsoft.JSInterop": "[11.0.0, )",
           "NLog": "[6.2.2, )"
         }
+      },
+      "letsshared.look": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.AspNetCore.Components.Web": "[10.0.16, )",
+          "MudBlazor": "[9.14.0, )"
+        }
       }
     },
     "net11.0-windows10.0.26100/win-x64": {

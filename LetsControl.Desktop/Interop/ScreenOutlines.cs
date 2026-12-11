@@ -103,17 +103,13 @@ public static class ScreenOutlines
     private static void Disappear(Outline outline)
     {
         // Faded Out, Then Hidden Until The List Opens Again
-        Overlay.FadeTo(
-            outline.Window,
-            0,
-            () =>
+        Overlay.FadeTo(outline.Window, 0, () =>
+        {
+            if (outline.Window.Opacity == 0)
             {
-                if (outline.Window.Opacity == 0)
-                {
-                    outline.Window.Hide();
-                }
+                outline.Window.Hide();
             }
-        );
+        });
     }
 
     private static void Paint(Outline outline, bool isChosen)

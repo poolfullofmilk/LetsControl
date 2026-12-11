@@ -56,7 +56,7 @@
                          Color="@(Sharing.IsBusy ? Color.Error : Color.Info)"
                          Size="Size.Small"
                          Variant="Variant.Text"
-                         Class="ma-0 recording">
+                         Class="recording">
                     @sessionText
                 </MudChip>
             }
@@ -96,8 +96,7 @@
 
             @* Page *@
             <MudElement HtmlTag="section"
-                        Class="flex-grow-1 page"
-                        Style="min-width:0">
+                        Class="main-panel page">
                 <SelfHealingBoundary @ref="_errorBoundary">
                     <ChildContent>
                         @Body

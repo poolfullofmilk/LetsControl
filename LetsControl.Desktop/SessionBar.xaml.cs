@@ -56,6 +56,7 @@ public sealed unsafe partial class SessionBar : Window
     );
     private static readonly Geometry s_controlIcon = Overlay.IconOf(Icons.Material.Rounded.Mouse);
     private static readonly Geometry s_timeIcon = Overlay.IconOf(Icons.Material.Rounded.Schedule);
+    private static readonly Geometry s_countIcon = Overlay.IconOf(Icons.Material.Rounded.Group);
     private static readonly Geometry s_toCornerIcon = Overlay.IconOf(
         Icons.Material.Rounded.NorthWest
     );
@@ -100,6 +101,7 @@ public sealed unsafe partial class SessionBar : Window
         InitializeComponent();
         (_sharing, _screen) = (sharing, sharing.Screen);
         TimeIcon.Data = s_timeIcon;
+        CountIcon.Data = s_countIcon;
         _dot.Color = ColorOf("LiveRed");
         Dot.Fill = _dot;
         ShowCorner();
@@ -158,21 +160,14 @@ public sealed unsafe partial class SessionBar : Window
             "LetsControl Pointer"
         );
         _pointer.SourceInitialized += (_, _) =>
-            Overlay.Prepare(
-                _pointer,
-                Overlay.ClickThrough,
-                () => Overlay.Place(_pointer, _screen.Left, _screen.Top, 0, 0)
+            Overlay.Prepare(_pointer, Overlay.ClickThrough, () =>
+                Overlay.Place(_pointer, _screen.Left, _screen.Top, 0, 0)
             );
-        SourceInitialized += (_, _) =>
-            Overlay.Prepare(
-                this,
-                0,
-                () =>
-                {
-                    Overlay.Place(this, _screen.Left, _screen.Top, 0, 0);
-                    ListenForYourInput();
-                }
-            );
+        SourceInitialized += (_, _) => Overlay.Prepare(this, 0, () =>
+            {
+                Overlay.Place(this, _screen.Left, _screen.Top, 0, 0);
+                ListenForYourInput();
+            });
 
         // Measured Once Shown On Its Screen, Then On Every Change
         ContentRendered += (_, _) => PlaceBar();
@@ -210,6 +205,11 @@ public sealed unsafe partial class SessionBar : Window
         // Their Mode Like The Helper's Chip, Dot Amber While Reconnecting
         ModeIcon.Data = _sharing.ControlAllowed ? s_controlIcon : s_viewIcon;
         Mode.Text = s_modes[_sharing.ControlAllowed ? 1 : 0];
+
+        // Several Helpers Watching, Counted Where The Sharer Looks
+        var helpers = _sharing.Helpers.Count;
+        CountChip.Visibility = helpers > 1 ? Visibility.Visible : Visibility.Collapsed;
+        Count.Text = $"{helpers} Helpers";
         Overlay.ColorTo(_dot, ColorOf(_sharing.Reconnecting ? "Warning" : "LiveRed"));
 
         // A Request Or The Half Hour Check Lights The Button

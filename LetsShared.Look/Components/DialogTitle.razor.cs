@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
-namespace LetsControl.Desktop.Components.Shared.Dialogs;
+namespace LetsShared.Look.Components;
 
 public partial class DialogTitle
 {
@@ -11,4 +11,8 @@ public partial class DialogTitle
 
     [Parameter]
     public required string Text { get; set; }
+
+    // MudBlazor's Own Close Button Has No Rounded Icon
+    [Parameter]
+    public bool Closable { get; set; } = true;
 }

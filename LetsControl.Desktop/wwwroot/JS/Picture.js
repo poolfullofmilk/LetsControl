@@ -44,11 +44,14 @@ window.letsControlPicture = (() => {
     // A Fallen Back Encoder Retries The Better One After This
     const retryFirst = 10_000;
 
-    // Sharer: Frames In, Encoded, Sent Whole And In Order
-    const send = async (connection, width, height, lost) => {
+    // Sharer: Encoded Once, Sent Whole And In Order To Every Helper
+    const send = async (width, height, lost) => {
         const first = await firstSupported(0, width, height, 100);
         if (first < 0) return null;
-        const channel = connection.createDataChannel("picture");
+        const channels = new Set();
+        const open = () => [...channels].filter((each) => each.readyState === "open");
+        // The Slowest Helper's Line Is The One That Counts
+        const backlog = () => Math.max(0, ...open().map((each) => each.bufferedAmount));
         const state = {
             index: first,
             best: first,
@@ -94,11 +97,15 @@ window.letsControlPicture = (() => {
 
         // A Header, Then The Frame In 64 KB Pieces
         const output = (chunk) => {
-            if (state.closed || channel.readyState !== "open") return;
+            const sending = open();
+            if (state.closed || !sending.length) return;
             const bytes = new Uint8Array(chunk.byteLength);
             chunk.copyTo(bytes);
-            channel.send(JSON.stringify({ codec: choice().codec, key: chunk.type === "key", t: chunk.timestamp, size: bytes.length }));
-            for (let at = 0; at < bytes.length; at += 65536) channel.send(bytes.subarray(at, Math.min(bytes.length, at + 65536)));
+            const header = JSON.stringify({ codec: choice().codec, key: chunk.type === "key", t: chunk.timestamp, size: bytes.length });
+            for (const channel of sending) {
+                channel.send(header);
+                for (let at = 0; at < bytes.length; at += 65536) channel.send(bytes.subarray(at, Math.min(bytes.length, at + 65536)));
+            }
             state.bytes += bytes.length;
             state.frames++;
             state.failures = 0;
@@ -180,9 +187,9 @@ window.letsControlPicture = (() => {
         // Still A Moment, The Last Frame Again At Its Sharpest
         const sharpen = () => {
             const { finest, sharpest } = choice();
-            if (state.closed || state.held || state.sharp || state.switching || !state.last || state.congested || channel.readyState !== "open") return;
+            if (state.closed || state.held || state.sharp || state.switching || !state.last || state.congested || !open().length) return;
             // Busy, The App's Next Still Message Tries Again
-            if (channel.bufferedAmount > 0 || (state.encoder && state.encoder.encodeQueueSize > 0)) return;
+            if (backlog() > 0 || (state.encoder && state.encoder.encodeQueueSize > 0)) return;
             state.sharp = true;
             // A Slow Link Gets A Smaller Step, No Long Wait
             const quantizer = state.target >= startRate ? sharpest : Math.max(finest, Math.round(state.quantizer) - 12);
@@ -197,7 +204,7 @@ window.letsControlPicture = (() => {
 
         const encode = (slot) => {
             const now = performance.now();
-            state.channelBacklog = channel.bufferedAmount;
+            state.channelBacklog = backlog();
             const wait = (state.channelBacklog * 8 * 1000) / Math.max(leastRate, state.carried);
             steer(now, wait);
             retry();
@@ -239,7 +246,18 @@ window.letsControlPicture = (() => {
         };
 
         return {
-            channel,
+            // A Helper's Own Channel, A Whole Frame Once It Opens
+            add: (connection) => {
+                const channel = connection.createDataChannel("picture");
+                channel.addEventListener("open", () => (state.keyNext = true));
+                channels.add(channel);
+                return channel;
+            },
+
+            remove: (channel) => {
+                channels.delete(channel);
+                channel.close();
+            },
 
             // A Converted Frame Waits In Its Slot, Then Frees It
             frame: (index, rate, paused) => {
@@ -247,7 +265,7 @@ window.letsControlPicture = (() => {
                 if (!slot) return;
                 try {
                     if (rate > 0) state.rate = rate;
-                    if (!paused && !state.closed && channel.readyState === "open" && slot.bytes.length >= 64 + (slot.width * slot.height * 3) / 2) encode(slot);
+                    if (!paused && !state.closed && open().length && slot.bytes.length >= 64 + (slot.width * slot.height * 3) / 2) encode(slot);
                 } finally {
                     slot.bytes[0] = 0;
                 }
@@ -288,6 +306,8 @@ window.letsControlPicture = (() => {
 
             close: () => {
                 state.closed = true;
+                for (const channel of channels) channel.close();
+                channels.clear();
                 state.last?.close();
                 state.last = null;
                 if (state.encoder && state.encoder.state !== "closed") state.encoder.close();

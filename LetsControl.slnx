@@ -3,4 +3,5 @@
     <Project Path="LetsControl.Services/LetsControl.Services.csproj" />
     <Project Path="LetsControl.Desktop/LetsControl.Desktop.csproj" />
     <Project Path="LetsControl.Relay/LetsControl.Relay.csproj" />
+    <Project Path="LetsShared.Look/LetsShared.Look.csproj" />
 </Solution>

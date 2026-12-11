@@ -27,19 +27,15 @@ public static unsafe class Nv12
         }
 
         var bands = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
-        Parallel.For(
-            0,
-            bands,
-            band =>
+        Parallel.For(0, bands, band =>
+        {
+            var first = pairs * band / bands;
+            var last = pairs * (band + 1) / bands;
+            for (var pair = first; pair < last; pair++)
             {
-                var first = pairs * band / bands;
-                var last = pairs * (band + 1) / bands;
-                for (var pair = first; pair < last; pair++)
-                {
-                    ConvertPair(source, pitch, target, chroma, width, pair);
-                }
+                ConvertPair(source, pitch, target, chroma, width, pair);
             }
-        );
+        });
     }
 
     private static void ConvertPair(

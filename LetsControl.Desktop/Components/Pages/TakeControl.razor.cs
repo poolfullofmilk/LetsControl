@@ -18,6 +18,12 @@ public partial class TakeControl : IDisposable
 
     private string? _code;
 
+    // A Greyed Ask Has No Tooltip, The Chip Says Why
+    private string ControlText =>
+        Controlling.ControlAllowed ? "In Control"
+        : Controlling.Asked ? "Asked for Control"
+        : "View Only";
+
     protected override void OnInitialized()
     {
         Controlling.Changed += OnChanged;

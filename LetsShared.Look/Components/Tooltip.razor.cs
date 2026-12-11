@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
-namespace LetsControl.Desktop.Components.Shared.Common;
+namespace LetsShared.Look.Components;
 
 public partial class Tooltip
 {
@@ -16,4 +16,15 @@ public partial class Tooltip
 
     [Parameter]
     public bool Disabled { get; set; }
+
+    // Most Tooltips Wrap One Button In A Row
+    [Parameter]
+    public string RootClass { get; set; } = "d-flex";
+
+    // Shown In Place Of Text, A Picture Among It
+    [Parameter]
+    public RenderFragment? Content { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> VisibleChanged { get; set; }
 }

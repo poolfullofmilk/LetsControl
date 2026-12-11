@@ -1,3 +1,16 @@
+// Rows And Cards Marked For It Answer Enter And Space
+document.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement && event.target.hasAttribute("data-keyclick")) {
+        event.preventDefault();
+        event.target.click();
+    }
+});
+
+// Pointer Or Keys, So A Picked Select Keeps No Ring
+for (const [type, input] of [["pointerdown", "pointer"], ["keydown", "keys"]]) {
+    document.addEventListener(type, () => (document.documentElement.dataset.input = input), true);
+}
+
 // Escape Closes An Open Menu, Focus Returns To Its Button
 window.addEventListener(
     "keydown",
@@ -38,7 +51,7 @@ trackDevicePixel();
             if (target instanceof HTMLElement && target.classList.contains("mud-tooltip") && target.classList.contains("mud-popover-open")) keepInside(target);
         }
     });
-    // Only The Popovers Are Watched, Never Their Busy Screen
+    // Only The Popovers Are Watched, Never The Busy Player
     const watch = () => {
         const provider = document.querySelector(".mud-popover-provider");
         if (!provider) return void setTimeout(watch, 500);

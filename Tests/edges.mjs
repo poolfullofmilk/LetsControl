@@ -939,7 +939,7 @@ const groups = [
                 for (const text of read.texts ?? []) {
                     if (["View Only", "In Control"].includes(text.name)) places["bar mode left"] = `${Math.round(text.x - text.width / 2)}`;
                 }
-                const page = await helper.evaluate(`Object.fromEntries([...document.querySelectorAll(".header-row > *, .mud-appbar .mud-icon-button")].filter((each) => !each.matches(".picture-chip, .flex-grow-1") && !each.querySelector(".picture-chip")).map((each, index) => { const r = each.getBoundingClientRect(); return ["page " + (each.getAttribute("aria-label") ?? each.className.split(" ")[0]) + " " + index, Math.round(r.left * 4) / 4 + "," + Math.round(r.top * 4) / 4]; }))`);
+                const page = await helper.evaluate(`Object.fromEntries([...document.querySelectorAll(".header-row > *, .mud-appbar .mud-icon-button")].filter((each) => !each.matches(".picture-chip, .flex-grow-1") && !each.querySelector(".picture-chip")).map((each, index) => { const r = each.getBoundingClientRect(); const label = each.getAttribute("aria-label") ?? each.querySelector("button[aria-label]")?.getAttribute("aria-label"); return ["page " + (label ?? each.className.split(" ")[0] + " " + index), Math.round(r.left * 4) / 4 + "," + Math.round(r.top * 4) / 4]; }))`);
                 return { texts: read.texts ?? [], places: { window: read.window ? `${read.window.left},${read.window.top},${read.window.width},${read.window.height}` : "none", ...places, ...page } };
             };
             const firstLayout = (await layout()).places;

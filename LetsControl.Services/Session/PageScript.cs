@@ -34,13 +34,17 @@ public static class PageScript
         }
     }
 
-    public static async Task<bool> IsConnectedAsync(this IJSRuntime? javaScript)
+    public static async Task<bool> IsConnectedAsync(this IJSRuntime? javaScript, int? helper = null)
     {
         // Whether Their Picture Flows, False Once The Page Is Gone
         try
         {
             return javaScript is not null
-                && await javaScript.InvokeAsync<bool>("letsControl.connected");
+                && await (
+                    helper is { } number
+                        ? javaScript.InvokeAsync<bool>("letsControl.connected", number)
+                        : javaScript.InvokeAsync<bool>("letsControl.connected")
+                );
         }
         catch (Exception exception)
             when (exception is JSException or JSDisconnectedException or TaskCanceledException)

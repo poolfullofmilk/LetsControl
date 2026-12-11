@@ -52,21 +52,22 @@ Every message after the handshake is JSON, sealed:
 
 ## The Page
 
-`wwwroot/JS/Session.js` holds one peer connection at a time, its channels, the helper's input and the status (`window.letsControl`); `wwwroot/JS/Picture.js` sends and shows the picture (`window.letsControlPicture`).
+`wwwroot/JS/Session.js` holds the helper's one peer connection, or the sharer's one per helper (`viewers`, keyed by the helper's number), their channels, the helper's input and the status (`window.letsControl`); `wwwroot/JS/Picture.js` sends and shows the picture (`window.letsControlPicture`).
 
 | Call | Side | What |
 |---|---|---|
-| `share(dotnet, ice, width, height)` | Sharer | The app already chose and captures the monitor; the page opens the peer connection, the `picture` channel at that size, a sendonly audio track for sound, the data channels `input` and `pointer`, and the offer; `true`, or `false` when no encoder takes the size |
+| `share(dotnet, number, ice, width, height)` | Sharer | The app already chose and captures the monitor; the first helper's call makes the one encoder at that size and the one sound track, each call opens that helper's own peer connection with its `picture` channel, the shared sendonly audio track, the data channels `input` and `pointer`, and the offer; `true`, or `false` when no encoder takes the size |
+| `signalTo(number, json)`, `drop(number, reason)` | Sharer | One helper's description or candidate, in that helper's own queue; one helper told `bye` and let go, the others watch on |
 | Messages `frame:slot:rate`, `still` | Sharer | Posted by the app (`PostWebMessageAsString`), not a script call: this shared buffer slot holds a frame at that frame rate, encoded unless paused or the line is full, then the slot is freed; `still` once nothing changed for 150 ms, which sharpens the last frame |
 | `setPaused(paused)` | Sharer | Paused here first, so no frame, sharpening frame, cursor or sound is sent; the app stops capturing too; then the `status` message |
 | `setSound(on)` | Sharer | Share Sound on or off, said in the `status` message; the sound itself arrives as `sound:rate:base64` messages of 32 bit stereo samples, written into the audio track |
 | Messages `cursor:` and `shape:` | Sharer | The app's cursor position and each new cursor shape, forwarded to the helper (below) |
 | `setNotice(notice)` | Sharer | `locked`, `prompt`, `asking`, `mouse` or nothing, in the `status` message |
-| `restart()` | Sharer | `restartIce` and a new offer, after a resume, in the same queue as `signal`, so an offer never crosses an answer |
-| `connected()` | Both | Whether `connectionState` is `connected` |
+| `restart(number)` | Sharer | `restartIce` and a new offer to that helper, after a resume, in the same queue as their signals, so an offer never crosses an answer |
+| `connected(number)` | Both | Whether `connectionState` is `connected`, the sharer's for that helper |
 | `view(dotnet, ice, allowed)` | Helper | Answers the offer, shows the `picture` channel's frames in `#remote-screen`, attaches input |
 | `signal(json)` | Both | Applies a description or candidate, in order, through a promise queue: an answer never before its offer. The sharer accepts only an answer and the helper only an offer, so neither side can renegotiate; a candidate that fails (a stale one after an ICE restart) is skipped, only a description that fails ends the session as `lost`. Every handler of a session that ended does nothing, so a late `onclose` of the last session never ends the next one |
-| `setControl(allowed)` | Sharer | Tells the helper whether its input counts now |
+| `setControl(number, allowed)` | Sharer | Tells that helper whether its input counts now |
 | `key(code, down)`, `ask()` | Helper | A key the app caught before Windows (`KeyboardCapture`), and Ask for Control, below; Ask gives the keyboard back to the picture |
 | `muteSound(on)`, `focus()` | Helper | Mutes their sound here; puts the keyboard back on the picture after a title button |
 | `picture()` | Helper | The picture's size, the frames decoded since the last call and whether the sharer's link is slow, for the picture chips |
@@ -80,6 +81,15 @@ Every message after the handshake is JSON, sealed:
 - Sound: Opus in stereo at 128 kbps (`stereo=1;sprop-stereo=1;maxaveragebitrate=128000` added to the Opus line of every offer and answer), played on the helper's side through one `Audio` element reused for every track, so Mute always reaches what plays; WebView2 starts with `--autoplay-policy=no-user-gesture-required` so it plays without a click.
 - Local addresses: WebView2 starts with `--disable-features=WebRtcHideLocalIpsWithMdns`, so host candidates carry the real address instead of an mDNS name that office Wi-Fi often cannot resolve. Candidates travel sealed and only after the yes, so the relay never sees them; the helper sees the screen anyway. Measured on 27 November 2026: route `host` with the laptop's own `192.168.0.186`.
 - Connection states: `disconnected` makes the sharer let go of everything the helper held (`OnDropped`) and shows the helper `Waiting for Their Screen`; `failed` starts a resume (`OnFailed`); `closed` ends as `lost`. End reasons: `stopped` (this side), `bye` (the other side), `unanswered` (the sharer's 30 minute check), `lost` (no resume brought it back, or a sealed message failed), `closed` (a data channel closed), `capture` (the app could not capture the screen, the shared monitor went away, or no encoder works any more: `Could not capture your screen, try again`; before 30 November 2026 the goodbye ended the session as `stopped` first, so the sharer read `You stopped sharing` instead).
+
+## Several Helpers
+
+- Up to four helpers watch one session (`Sharing.MostHelpers`, each costs the sharer's upload once more). While live, Allow Control's Add a Helper row gets a fresh code on Get a Code (`Sharing.Invite`), through its own relay room, proved and asked exactly like the first (`InviteAsync`); Cancel drops the code. The row hides at four.
+- Each helper is numbered in the order they joined (`Helper.Number`, never a name) and has its own relay link, resume, reconnecting dot and request for control (`Helper`). With one helper the rows read as before (Allow Control); with more, one switch per helper (`Let Helper 2 Control`) and a Disconnect button each (`Sharing.RemoveAsync`).
+- One helper at most controls: giving control to one takes it from any other first, and the bar's Allow Control goes to whoever asked last, else the first helper. Every helper's input arrives tagged with its number (`input:2:{...}`), and only the controlling helper's lands.
+- The page encodes once and sends each frame to every open `picture` channel; the slowest helper's line steers the quality, and a channel that opens gets a whole frame next. Sound is one track added to every connection. Cursor shapes are sent once per helper.
+- One helper leaving, removed or lost tells the others nothing but the sharer (`Helper 2 disconnected`, `Lost the connection to Helper 2`); the session ends only when the last one goes, or on Stop Sharing, which says goodbye to all. The bar shows `3 Helpers` beside its mode once there are two or more.
+- Tested on 11 December 2026 with three copies on one PC (`Docs/History.md`).
 
 ## The Picture
 
@@ -195,6 +205,9 @@ Every snackbar, by side and moment; all but the two from Copy Code are also logg
 | Sharer | The session ended by Stop Sharing | `You stopped sharing` |
 | Both | Nobody answered the 30 minute check | `Sharing stopped, nobody said to keep going` |
 | Sharer | The helper disconnected or closed LetsControl | `They disconnected` |
+| Sharer | One of several helpers left, or their connection failed | `Helper 2 disconnected`, `Lost the connection to Helper 2` (warning) |
+| Sharer | An added helper did not connect within 30 s | `Could not connect to the new helper, ask them to try again` (warning) |
+| Sharer | Get a Code could not reach the relay | `Could not reach the server, check your internet` (error) |
 | Both | The connection failed and did not come back | `Lost the connection, check the internet on both PCs` (warning) |
 | Sharer | The code was copied | `Copied, paste it anywhere with Ctrl+V` (success), or `The clipboard is busy, try again` (warning) |
 | Helper | Connect or Enter with fewer than 9 digits | `Enter all 9 digits of their code` (warning) |

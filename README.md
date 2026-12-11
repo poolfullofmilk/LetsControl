@@ -6,6 +6,7 @@
 - Lets someone you trust see your screen, and control it only if you allow it
 - Connects with one 9 digit code, nothing to sign up for, nothing left running afterwards
 - Asks you every time, and takes control back at any moment
+- Lets up to four helpers watch at once, one of them in control
 - Goes straight between the two PCs, encrypted end to end, at your screen's own resolution
 - Shares your PC's sound too when you want
 

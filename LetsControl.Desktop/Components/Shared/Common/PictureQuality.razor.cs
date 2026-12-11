@@ -17,7 +17,7 @@ public partial class PictureQuality : IDisposable
 
     private bool ShowsSlow => _picture?.Slow == true || _leaving;
 
-    private string SlowClass => _leaving ? "ma-0 leave" : "ma-0 appear";
+    private string SlowClass => _leaving ? "leave" : "appear";
 
     // A Still Screen Sends Nothing New, Nothing Is Lost
     private string Text =>

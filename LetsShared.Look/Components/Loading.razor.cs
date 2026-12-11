@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Components;
 
-namespace LetsControl.Desktop.Components.Shared.Common;
+namespace LetsShared.Look.Components;
 
 public partial class Loading
 {

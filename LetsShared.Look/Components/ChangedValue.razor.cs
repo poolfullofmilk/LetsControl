@@ -1,0 +1,20 @@
+using Microsoft.AspNetCore.Components;
+
+namespace LetsShared.Look.Components;
+
+public partial class ChangedValue
+{
+    // What The Export Gets
+    [Parameter]
+    public required string Value { get; set; }
+
+    // The Clip's Own, Struck Through Red When The Export Differs
+    [Parameter]
+    public required string Was { get; set; }
+
+    // Grey Words Like Up To, Shown Only With The Strike
+    [Parameter]
+    public string? Prefix { get; set; }
+
+    private bool IsChanged => Was != Value;
+}

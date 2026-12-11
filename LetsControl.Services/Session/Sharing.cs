@@ -49,47 +49,61 @@ public sealed class Sharing
         TimeSpan.FromMinutes(1)
     );
 
+    // Each Helper Costs The Sharer's Upload, So Four At Most
+    public const int MostHelpers = 4;
+
+    private readonly List<Helper> _helpers = [];
     private Task _running = Task.CompletedTask;
     private IJSRuntime? _page;
+    private DotNetObjectReference<Sharing>? _self;
     private CancellationToken _stop;
-    private Peer? _peer;
     private TaskCompletionSource<ShareAnswer>? _answer;
     private TaskCompletionSource<string>? _ended;
-    private TaskCompletionSource? _connected;
     private TaskCompletionSource? _retry;
     private TaskCompletionSource? _kept;
+    private CancellationTokenSource? _inviting;
     private string? _notice;
     private bool _locked;
     private bool _onDefault = true;
-    private bool _resuming;
-    private bool _partnerLeft;
     private bool _heldBack;
     private long _yoursUntil;
     private long _theirsAt;
-    private long _askedAt;
+    private int _numbered;
 
     public ShareState State { get; private set; }
 
     public string? Code { get; private set; }
 
-    public bool ControlAllowed { get; private set; }
+    // The Code For Another Helper, While One Is Invited
+    public string? InviteCode { get; private set; }
+
+    public IReadOnlyList<Helper> Helpers => _helpers;
+
+    // One Helper At Most Controls The Screen
+    public bool ControlAllowed => _helpers.Any(helper => helper.ControlAllowed);
 
     public bool AskingToKeep { get; private set; }
 
     // Counts Each Consent Question, So No Answer Reaches Another
     public int Question { get; private set; }
 
-    // No Frames Leave While Paused, Whatever The Helper's Page Does
+    // The Consent Dialog Is Up, For Any Helper
+    public bool IsAsking => _answer is { Task.IsCompleted: false };
+
+    // No Frames Leave While Paused, Whatever A Helper's Page Does
     public bool Paused { get; private set; }
 
     // Their Speakers Heard Too, Off Until Turned On Each Session
     public bool SoundShared { get; private set; }
 
-    // The Picture's Link Dropped And Has Not Come Back Yet
-    public bool Reconnecting { get; private set; }
+    // A Helper's Picture Link Dropped, Not Back Yet
+    public bool Reconnecting => _helpers.Any(helper => helper.Reconnecting);
 
-    public bool AskedForControl =>
-        _askedAt != 0 && !ControlAllowed && Stopwatch.GetElapsedTime(_askedAt) < s_askShown;
+    public bool AskedForControl => AskingHelper is not null;
+
+    public bool Inviting => _inviting is not null;
+
+    public bool CanInvite => State == ShareState.Live && !Inviting && _helpers.Count < MostHelpers;
 
     // When Sharing Started, On The Stopwatch's Clock
     public long LiveSince { get; private set; }
@@ -106,7 +120,7 @@ public sealed class Sharing
     // The Pixel The Helper's Pointer Will Reach, Clicking Or Not
     public event Action<int, int, bool>? Pointing;
 
-    // Where The Helper Points While Only Watching
+    // Where A Watching Helper Points
     public event Action<int, int>? PointerShown;
 
     public event Action? PointerHidden;
@@ -118,9 +132,19 @@ public sealed class Sharing
 
     private bool IsYourTurn => Stopwatch.GetTimestamp() < _yoursUntil;
 
-    // The Helper's Input Landed Last, Not The Sharer's Own Mouse
+    // A Helper's Input Landed Last, Not The Sharer's Own Mouse
     public bool TheirsCameLast =>
         _theirsAt != 0 && Stopwatch.GetElapsedTime(_theirsAt) < s_yourTurn && !IsYourTurn;
+
+    // The Newest Request For Control Still Showing
+    private Helper? AskingHelper =>
+        _helpers
+            .Where(helper =>
+                helper.AskedAt != 0
+                && !helper.ControlAllowed
+                && Stopwatch.GetElapsedTime(helper.AskedAt) < s_askShown
+            )
+            .MaxBy(helper => helper.AskedAt);
 
     public async Task RunAsync(IJSRuntime page, CancellationToken stop)
     {
@@ -154,6 +178,19 @@ public sealed class Sharing
         _kept?.TrySetResult();
     }
 
+    public void Invite()
+    {
+        if (CanInvite)
+        {
+            _ = InviteAsync();
+        }
+    }
+
+    public void CancelInvite()
+    {
+        _inviting?.Cancel();
+    }
+
     public async Task CaptureLostAsync()
     {
         if (!IsBusy)
@@ -163,9 +200,9 @@ public sealed class Sharing
 
         // Goodbye Over The Relay, Then The Session Ends With Why
         s_logger.Error("Lost The Screen Capture");
-        if (_peer is { } peer)
+        foreach (var helper in _helpers.ToList())
         {
-            await peer.TellQuietlyAsync(new { kind = "bye" });
+            await helper.Peer.TellQuietlyAsync(new { kind = "bye" });
         }
 
         _ended?.TrySetResult("capture");
@@ -184,31 +221,82 @@ public sealed class Sharing
 
     public async Task LeaveAsync()
     {
-        // The Page Gone Mid Session, Their App Still Hears Goodbye
-        if (IsBusy && _peer is { } peer)
+        // Page Gone Mid Session, Every Helper Still Hears Goodbye
+        if (IsBusy)
         {
-            await peer.TellQuietlyAsync(new { kind = "bye" });
+            foreach (var helper in _helpers.ToList())
+            {
+                await helper.Peer.TellQuietlyAsync(new { kind = "bye" });
+            }
         }
     }
 
     public async Task SetControlAsync(bool allowed)
     {
-        if (State != ShareState.Live || allowed == ControlAllowed)
+        // From The Bar: To Whoever Asked, Else The First
+        if (!allowed)
+        {
+            foreach (var helper in _helpers.Where(helper => helper.ControlAllowed).ToList())
+            {
+                await SetControlAsync(helper, false);
+            }
+
+            return;
+        }
+
+        if ((AskingHelper ?? _helpers.FirstOrDefault()) is { } chosen)
+        {
+            await SetControlAsync(chosen, true);
+        }
+    }
+
+    public async Task SetControlAsync(Helper helper, bool allowed)
+    {
+        if (
+            State != ShareState.Live
+            || !_helpers.Contains(helper)
+            || allowed == helper.ControlAllowed
+        )
         {
             return;
         }
 
-        ControlAllowed = allowed;
-        _askedAt = 0;
-        PointerHidden?.Invoke();
-        if (!allowed)
+        // Given To One, Taken From Any Other
+        if (allowed)
         {
-            InputInjector.ReleaseAll();
+            foreach (var other in _helpers.Where(other => other.ControlAllowed).ToList())
+            {
+                other.ControlAllowed = false;
+                s_logger.Info($"Took Back Control From Helper {other.Number}");
+                await CallAsync("letsControl.setControl", other.Number, false);
+            }
         }
 
-        s_logger.Info(allowed ? "Allowed Control" : "Took Back Control");
-        await CallAsync("letsControl.setControl", allowed);
+        helper.ControlAllowed = allowed;
+        helper.AskedAt = 0;
+        PointerHidden?.Invoke();
+        InputInjector.ReleaseAll();
+        s_logger.Info(
+            allowed
+                ? $"Allowed Control To Helper {helper.Number}"
+                : $"Took Back Control From Helper {helper.Number}"
+        );
+        await CallAsync("letsControl.setControl", helper.Number, allowed);
         Changed?.Invoke();
+    }
+
+    public async Task RemoveAsync(Helper helper)
+    {
+        // The Sharer Lets One Helper Go, The Others Watch On
+        if (!_helpers.Contains(helper) || _helpers.Count < 2)
+        {
+            return;
+        }
+
+        s_logger.Info($"Removed Helper {helper.Number}");
+        helper.Ended.TrySetResult("removed");
+        await CallAsync("letsControl.drop", helper.Number, null);
+        await helper.Peer.TellQuietlyAsync(new { kind = "bye" });
     }
 
     public async Task SetSoundAsync(bool shared)
@@ -301,53 +389,68 @@ public sealed class Sharing
     }
 
     [JSInvokable]
-    public Task OnSignal(string signal)
+    public Task OnSignal(int number, string signal)
     {
-        return _peer?.SendAsync(new { kind = "signal", data = signal }) ?? Task.CompletedTask;
+        return HelperNumbered(number)?.Peer.SendAsync(new { kind = "signal", data = signal })
+            ?? Task.CompletedTask;
     }
 
     [JSInvokable]
-    public void OnConnected()
+    public void OnConnected(int number)
     {
-        _connected?.TrySetResult();
-        if (Reconnecting)
+        if (HelperNumbered(number) is not { } helper)
         {
-            Reconnecting = false;
-            Changed?.Invoke();
-            _ = TellStateAgainAsync();
-        }
-    }
-
-    [JSInvokable]
-    public void OnDropped()
-    {
-        // Their Link Went Quiet, Nothing They Held Stays Down
-        if (State == ShareState.Live)
-        {
-            InputInjector.ReleaseAll();
-            SetReconnecting();
-        }
-    }
-
-    [JSInvokable]
-    public void OnFailed()
-    {
-        SetReconnecting();
-
-        // Their Relay Link Closed First, So Their App Is Gone
-        if (_partnerLeft)
-        {
-            _ended?.TrySetResult("lost");
             return;
         }
 
-        _ = ResumeAsync();
+        helper.Connected.TrySetResult();
+        if (helper.Reconnecting)
+        {
+            helper.Reconnecting = false;
+            Changed?.Invoke();
+            _ = TellStateAgainAsync(helper);
+        }
     }
 
     [JSInvokable]
-    public void OnEnded(string reason)
+    public void OnDropped(int number)
     {
-        _ended?.TrySetResult(reason);
+        // Their Link Went Quiet, Nothing They Held Stays Down
+        if (State == ShareState.Live && HelperNumbered(number) is { } helper)
+        {
+            if (helper.ControlAllowed)
+            {
+                InputInjector.ReleaseAll();
+            }
+
+            SetReconnecting(helper);
+        }
+    }
+
+    [JSInvokable]
+    public void OnFailed(int number)
+    {
+        if (HelperNumbered(number) is not { } helper)
+        {
+            return;
+        }
+
+        SetReconnecting(helper);
+
+        // Their Relay Link Closed First, So Their App Is Gone
+        if (helper.PartnerLeft)
+        {
+            helper.Ended.TrySetResult("lost");
+            return;
+        }
+
+        _ = ResumeAsync(helper);
+    }
+
+    [JSInvokable]
+    public void OnEnded(int number, string reason)
+    {
+        HelperNumbered(number)?.Ended.TrySetResult(reason);
     }
 
     [JSInvokable]
@@ -358,8 +461,19 @@ public sealed class Sharing
 
     public void OnInput(string message)
     {
-        // The Sharer Decides, Whatever The Helper's Page Claims
-        if (State != ShareState.Live)
+        // The Sharer Decides, Whatever A Helper's Page Claims
+        var colon = message.IndexOf(':');
+        if (
+            State != ShareState.Live
+            || colon <= 0
+            || !int.TryParse(
+                message[..colon],
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var number
+            )
+            || HelperNumbered(number) is not { } helper
+        )
         {
             return;
         }
@@ -367,7 +481,7 @@ public sealed class Sharing
         RemoteInput? input;
         try
         {
-            input = JsonSerializer.Deserialize<RemoteInput>(message, s_json);
+            input = JsonSerializer.Deserialize<RemoteInput>(message[(colon + 1)..], s_json);
         }
         catch (JsonException)
         {
@@ -380,15 +494,15 @@ public sealed class Sharing
             case null:
                 return;
             case { Kind: "ask" }:
-                Ask();
+                Ask(helper);
                 return;
             case { Kind: "point" }:
-                Point(input);
+                Point(helper, input);
                 return;
         }
 
         // Nothing Sent While The Link Was Down Lands Late
-        if (!ControlAllowed || Paused || Reconnecting)
+        if (!helper.ControlAllowed || Paused || helper.Reconnecting)
         {
             return;
         }
@@ -407,7 +521,6 @@ public sealed class Sharing
         }
 
         _theirsAt = Stopwatch.GetTimestamp();
-
         if (input.Kind is "move" or "down" or "up")
         {
             var (x, y) = InputInjector.PixelOf(Screen, input.X, input.Y);
@@ -417,10 +530,15 @@ public sealed class Sharing
         InputInjector.Apply(input, Screen);
     }
 
-    private void Point(RemoteInput input)
+    private Helper? HelperNumbered(int number)
     {
-        // Shown Only While They Watch, Their Own Pointer Moves Otherwise
-        if (ControlAllowed || Paused || input.Hidden)
+        return _helpers.FirstOrDefault(helper => helper.Number == number);
+    }
+
+    private void Point(Helper helper, RemoteInput input)
+    {
+        // Shown Only While They Watch, A Controlling Pointer Moves Itself
+        if (helper.ControlAllowed || Paused || input.Hidden)
         {
             PointerHidden?.Invoke();
             return;
@@ -450,24 +568,24 @@ public sealed class Sharing
         await TellNoticeAsync();
     }
 
-    private void Ask()
+    private void Ask(Helper helper)
     {
-        if (ControlAllowed || AskedForControl)
+        if (helper.ControlAllowed || AskingHelper == helper)
         {
             return;
         }
 
-        s_logger.Info("Was Asked For Control");
-        _askedAt = Stopwatch.GetTimestamp();
+        s_logger.Info($"Was Asked For Control By Helper {helper.Number}");
+        helper.AskedAt = Stopwatch.GetTimestamp();
         Changed?.Invoke();
-        _ = ForgetAskAsync(_askedAt);
+        _ = ForgetAskAsync(helper, helper.AskedAt);
     }
 
-    private async Task ForgetAskAsync(long askedAt)
+    private async Task ForgetAskAsync(Helper helper, long askedAt)
     {
         // The Bar Stops Asking After A While, Unanswered
         await Task.Delay(s_askShown);
-        if (_askedAt == askedAt)
+        if (helper.AskedAt == askedAt)
         {
             Changed?.Invoke();
         }
@@ -477,13 +595,14 @@ public sealed class Sharing
     {
         (_page, _stop) = (page, stop);
         using var self = DotNetObjectReference.Create(this);
+        _self = self;
         while (!stop.IsCancellationRequested)
         {
             var failed = false;
             var outdated = false;
             try
             {
-                await ServeAsync(self, stop);
+                await ServeAsync(stop);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -531,36 +650,33 @@ public sealed class Sharing
             }
         }
 
+        _self = null;
         Set(ShareState.Off);
     }
 
-    private async Task ServeAsync(DotNetObjectReference<Sharing> self, CancellationToken stop)
+    private async Task ServeAsync(CancellationToken stop)
     {
         Set(ShareState.Connecting);
         await using var peer = await Peer.HostAsync(UserSettings.Load().ServerUri, stop);
         try
         {
-            await ShareAsync(self, peer, stop);
+            await ShareAsync(peer, stop);
         }
         finally
         {
             // Over At Once, Nothing Lands While The Links Close
-            var resumed = _peer;
+            var links = _helpers.Select(helper => helper.Peer).ToList();
             await EndAsync();
 
-            // A Resumed Link Replaced The First, It Closes Too
-            if (resumed is not null && resumed != peer)
+            // Every Helper's Link Closes, Resumed Ones Too
+            foreach (var link in links.Where(link => link != peer))
             {
-                await resumed.DisposeAsync();
+                await link.DisposeAsync();
             }
         }
     }
 
-    private async Task ShareAsync(
-        DotNetObjectReference<Sharing> self,
-        Peer peer,
-        CancellationToken stop
-    )
+    private async Task ShareAsync(Peer peer, CancellationToken stop)
     {
         Code = SessionCode.Create(peer.Room);
         Set(ShareState.Waiting);
@@ -574,32 +690,18 @@ public sealed class Sharing
             return;
         }
 
-        try
+        if (!await ProvedAsync(peer, Code, stop))
         {
-            await peer.VerifyAsync(Code, isSharer: true, stop);
-        }
-        catch (Exception exception)
-            when (exception is WrongCodeException or TimeoutException or RelayClosedException)
-        {
-            // One Guess Per Code, Leaving Mid Proof Counts
-            s_logger.Warn(
-                exception switch
-                {
-                    TimeoutException => "Refused A Silent Join",
-                    RelayClosedException => "Refused A Join That Left Mid Proof",
-                    _ => "Refused A Wrong Code",
-                }
-            );
-            Say("Someone entered a wrong code, so you have a new one", NoticeLevel.Warning);
             return;
         }
 
+        var helper = new Helper(++_numbered, peer);
         _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = ForwardSignalsAsync(peer, _ended, stop);
-        var answer = await AskAsync(stop);
+        _ = ForwardSignalsAsync(helper);
+        var answer = await AskAsync(helper, stop);
         if (answer == ShareAnswer.Deny)
         {
-            if (!_ended.Task.IsCompleted)
+            if (!helper.Ended.Task.IsCompleted)
             {
                 await peer.SendAsync(new { kind = "answer", allowed = false }, stop);
             }
@@ -607,19 +709,6 @@ public sealed class Sharing
             return;
         }
 
-        ControlAllowed = answer == ShareAnswer.Control;
-        await peer.SendAsync(
-            new
-            {
-                kind = "answer",
-                allowed = true,
-                control = ControlAllowed,
-            },
-            stop
-        );
-        s_logger.Info(ControlAllowed ? "Allowed A Helper To Control" : "Allowed A Helper To View");
-        _peer = peer;
-        _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Set(ShareState.Starting);
 
         // The Chosen Monitor, Captured While It Connects
@@ -631,48 +720,26 @@ public sealed class Sharing
         }
 
         Map(chosen);
-        bool offered;
-        try
+        if (!await AcceptAsync(helper, answer))
         {
-            offered = await _page!.InvokeAsync<bool>(
-                "letsControl.share",
-                stop,
-                self,
-                AppInfo.IceServers,
-                chosen.Width & ~1,
-                chosen.Height & ~1
-            );
-        }
-        catch (JSException exception)
-        {
-            // The Page Could Not Offer, A Code Follows
-            s_logger.Error(exception, "Failed To Share");
-            Say("Could not share your screen, try again", NoticeLevel.Error);
-            return;
-        }
-
-        if (!offered)
-        {
-            // No Encoder On This PC Takes The Screen's Size
-            s_logger.Error("Found No Video Encoder");
-            Say("This PC cannot send its screen, update its graphics driver", NoticeLevel.Error);
             return;
         }
 
         // Connected Within Half A Minute, Or Not At All
         var connecting = await Task.WhenAny(
-            _connected.Task,
+            helper.Connected.Task,
+            helper.Ended.Task,
             _ended.Task,
             Task.Delay(s_connectLimit, stop)
         );
         stop.ThrowIfCancellationRequested();
-        if (connecting != _connected.Task)
+        if (connecting != helper.Connected.Task)
         {
             // Closing The Window Meanwhile Needs No Message
             if (_ended.Task is not { IsCompletedSuccessfully: true, Result: "stopped" })
             {
                 Say(
-                    _ended.Task.IsCompleted
+                    helper.Ended.Task.IsCompleted
                         ? "They left before the session started"
                         : "Could not connect, check the internet on both PCs",
                     NoticeLevel.Warning
@@ -685,18 +752,248 @@ public sealed class Sharing
         // The Relay Link Stays Open, Late Candidates Still Pass
         LiveSince = Stopwatch.GetTimestamp();
         Set(ShareState.Live);
+        _ = WatchHelperAsync(helper);
         _ = WatchDesktopAsync(_ended.Task, stop);
         var reason = await WatchAsync(stop);
         s_logger.Info($"Ended The Session, {reason}");
         var (text, level) = reason switch
         {
-            "stopped" => ("You stopped sharing", NoticeLevel.Info),
+            "stopped" or "removed" => ("You stopped sharing", NoticeLevel.Info),
             "capture" => ("Could not capture your screen, try again", NoticeLevel.Error),
             "unanswered" => ("Sharing stopped, nobody said to keep going", NoticeLevel.Info),
             "lost" => ("Lost the connection, check the internet on both PCs", NoticeLevel.Warning),
             _ => ("They disconnected", NoticeLevel.Info),
         };
         Say(text, level);
+    }
+
+    private async Task<bool> ProvedAsync(Peer peer, string code, CancellationToken stop)
+    {
+        try
+        {
+            await peer.VerifyAsync(code, isSharer: true, stop);
+            return true;
+        }
+        catch (Exception exception)
+            when (exception is WrongCodeException or TimeoutException or RelayClosedException)
+        {
+            // One Guess Per Code, Leaving Mid Proof Counts Too
+            s_logger.Warn(
+                exception switch
+                {
+                    TimeoutException => "Refused A Silent Join",
+                    RelayClosedException => "Refused A Join That Left Mid Proof",
+                    _ => "Refused A Wrong Code",
+                }
+            );
+            Say("Someone entered a wrong code, so you have a new one", NoticeLevel.Warning);
+            return false;
+        }
+    }
+
+    private async Task<bool> AcceptAsync(Helper helper, ShareAnswer answer)
+    {
+        // Control Given To A Newcomer Leaves Any Other
+        if (answer == ShareAnswer.Control)
+        {
+            foreach (var other in _helpers.Where(other => other.ControlAllowed).ToList())
+            {
+                other.ControlAllowed = false;
+                InputInjector.ReleaseAll();
+                await CallAsync("letsControl.setControl", other.Number, false);
+            }
+        }
+
+        helper.ControlAllowed = answer == ShareAnswer.Control;
+        await helper.Peer.SendAsync(
+            new
+            {
+                kind = "answer",
+                allowed = true,
+                control = helper.ControlAllowed,
+            },
+            _stop
+        );
+        s_logger.Info(
+            helper.ControlAllowed
+                ? $"Allowed A Helper To Control, Helper {helper.Number}"
+                : $"Allowed A Helper To View, Helper {helper.Number}"
+        );
+        _helpers.Add(helper);
+        Changed?.Invoke();
+        bool offered;
+        try
+        {
+            offered = await _page!.InvokeAsync<bool>(
+                "letsControl.share",
+                _stop,
+                _self,
+                helper.Number,
+                AppInfo.IceServers,
+                Screen.Width & ~1,
+                Screen.Height & ~1
+            );
+        }
+        catch (JSException exception)
+        {
+            // The Page Could Not Offer, A Code Follows
+            s_logger.Error(exception, "Failed To Share");
+            Say("Could not share your screen, try again", NoticeLevel.Error);
+            _helpers.Remove(helper);
+            return false;
+        }
+
+        if (!offered)
+        {
+            // No Encoder On This PC Takes The Screen's Size
+            s_logger.Error("Found No Video Encoder");
+            Say("This PC cannot send its screen, update its graphics driver", NoticeLevel.Error);
+            _helpers.Remove(helper);
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task InviteAsync()
+    {
+        // Another Helper Joins On A Fresh Code, Asked Too
+        using var inviting = CancellationTokenSource.CreateLinkedTokenSource(_stop);
+        _inviting = inviting;
+        Changed?.Invoke();
+        var token = inviting.Token;
+        s_logger.Info("Invited Another Helper");
+        try
+        {
+            while (!token.IsCancellationRequested && State == ShareState.Live)
+            {
+                var peer = await Peer.HostAsync(UserSettings.Load().ServerUri, token);
+                var kept = false;
+                try
+                {
+                    var code = SessionCode.Create(peer.Room);
+                    InviteCode = code;
+                    Changed?.Invoke();
+                    try
+                    {
+                        await peer.WaitForHelperAsync(token);
+                    }
+                    catch (RelayClosedException)
+                    {
+                        // The Code Expired, A Fresh One Follows
+                        continue;
+                    }
+
+                    if (!await ProvedAsync(peer, code, token))
+                    {
+                        continue;
+                    }
+
+                    InviteCode = null;
+                    var helper = new Helper(++_numbered, peer);
+                    _ = ForwardSignalsAsync(helper);
+                    var answer = await AskAsync(helper, _stop);
+                    if (answer == ShareAnswer.Deny || State != ShareState.Live)
+                    {
+                        if (!helper.Ended.Task.IsCompleted)
+                        {
+                            await peer.SendAsync(new { kind = "answer", allowed = false }, _stop);
+                        }
+
+                        return;
+                    }
+
+                    kept = await AcceptAsync(helper, answer);
+                    if (kept)
+                    {
+                        _ = JoinAsync(helper);
+                    }
+
+                    return;
+                }
+                finally
+                {
+                    if (!kept)
+                    {
+                        await peer.DisposeAsync();
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Cancelled, Or The Session Or Page Ended
+        }
+        catch (Exception exception) when (Peer.IsNetworkFailure(exception))
+        {
+            s_logger.Warn($"Failed To Invite, {exception.GetBaseException().GetType().Name}");
+            Say("Could not reach the server, check your internet", NoticeLevel.Error);
+        }
+        finally
+        {
+            if (_inviting == inviting)
+            {
+                _inviting = null;
+            }
+
+            InviteCode = null;
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task JoinAsync(Helper helper)
+    {
+        // Connected Within Half A Minute, Then Watched Like The First
+        var connecting = await Task.WhenAny(
+            helper.Connected.Task,
+            helper.Ended.Task,
+            Task.Delay(s_connectLimit, _stop)
+        );
+        if (connecting != helper.Connected.Task && !helper.Ended.Task.IsCompleted)
+        {
+            Say("Could not connect to the new helper, ask them to try again", NoticeLevel.Warning);
+            helper.Ended.TrySetResult("removed");
+            await CallAsync("letsControl.drop", helper.Number, null);
+        }
+
+        await WatchHelperAsync(helper);
+    }
+
+    private async Task WatchHelperAsync(Helper helper)
+    {
+        // One Helper Leaving Ends The Session Only When Last
+        var reason = await helper.Ended.Task;
+        if (!_helpers.Remove(helper))
+        {
+            return;
+        }
+
+        if (helper.ControlAllowed)
+        {
+            InputInjector.ReleaseAll();
+        }
+
+        PointerHidden?.Invoke();
+        await CallAsync("letsControl.drop", helper.Number, null);
+        await helper.Peer.DisposeAsync();
+        if (_helpers.Count == 0)
+        {
+            _ended?.TrySetResult(reason);
+            return;
+        }
+
+        s_logger.Info($"Lost Helper {helper.Number}, {reason}");
+        if (reason is not ("stopped" or "removed") && _ended is { Task.IsCompleted: false })
+        {
+            Say(
+                reason == "lost"
+                    ? $"Lost the connection to Helper {helper.Number}"
+                    : $"Helper {helper.Number} disconnected",
+                reason == "lost" ? NoticeLevel.Warning : NoticeLevel.Info
+            );
+        }
+
+        Changed?.Invoke();
     }
 
     private void Map(ScreenBounds screen)
@@ -707,25 +1004,40 @@ public sealed class Sharing
         Changed?.Invoke();
     }
 
-    private async Task<ShareAnswer> AskAsync(CancellationToken stop)
+    private async Task<ShareAnswer> AskAsync(Helper helper, CancellationToken stop)
     {
         // The Page Asks, The Window Comes Forward For It
         _answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Question++;
-        Set(ShareState.Asking);
-        var answered = await Task.WhenAny(_answer.Task, _ended!.Task, Task.Delay(s_askLimit, stop));
-        if (answered == _ended.Task)
+        if (State == ShareState.Waiting)
+        {
+            Set(ShareState.Asking);
+        }
+        else
+        {
+            Changed?.Invoke();
+        }
+
+        var answered = await Task.WhenAny(
+            _answer.Task,
+            helper.Ended.Task,
+            _ended?.Task ?? Task.Delay(Timeout.Infinite, stop),
+            Task.Delay(s_askLimit, stop)
+        );
+        if (answered == helper.Ended.Task)
         {
             Say("They left before you answered", NoticeLevel.Info);
         }
 
         _answer.TrySetResult(ShareAnswer.Deny);
-        return await _answer.Task;
+        var answer = await _answer.Task;
+        Changed?.Invoke();
+        return answer;
     }
 
     private async Task<string> WatchAsync(CancellationToken stop)
     {
-        // Either Side Stopping, Or Keep Sharing Left Unanswered
+        // Every Helper Gone Or Stopped, Or Keep Sharing Left Unanswered
         var ended = _ended!.Task;
         while (true)
         {
@@ -783,7 +1095,7 @@ public sealed class Sharing
 
     private async Task TellNoticeAsync()
     {
-        // The Helper Learns Why Their Picture Stopped
+        // Every Helper Learns Why Their Picture Stopped
         var notice =
             State != ShareState.Live ? null
             : _locked ? "locked"
@@ -798,97 +1110,94 @@ public sealed class Sharing
         }
     }
 
-    private void SetReconnecting()
+    private void SetReconnecting(Helper helper)
     {
-        if (State == ShareState.Live && !Reconnecting)
+        if (State == ShareState.Live && !helper.Reconnecting)
         {
-            s_logger.Info("Lost The Picture's Link, Reconnecting");
-            Reconnecting = true;
+            s_logger.Info($"Lost The Picture's Link, Reconnecting, Helper {helper.Number}");
+            helper.Reconnecting = true;
             Changed?.Invoke();
         }
     }
 
-    private async Task TellStateAgainAsync()
+    private async Task TellStateAgainAsync(Helper helper)
     {
         // Back Again, Their Chips Hear Control And Pause Again
-        s_logger.Info("Got The Picture's Link Back");
-        await CallAsync("letsControl.setControl", ControlAllowed);
+        s_logger.Info($"Got The Picture's Link Back, Helper {helper.Number}");
+        await CallAsync("letsControl.setControl", helper.Number, helper.ControlAllowed);
         await CallAsync("letsControl.setNotice", _notice);
     }
 
-    private async Task ResumeAsync()
+    private async Task ResumeAsync(Helper helper)
     {
-        if (
-            _resuming
-            || State != ShareState.Live
-            || _ended is not { } ended
-            || _peer is not { } old
-        )
+        if (helper.Resuming || State != ShareState.Live || !_helpers.Contains(helper))
         {
             return;
         }
 
         // The Other Side Resumes Too, Its Link May Seem Fine
-        _resuming = true;
+        helper.Resuming = true;
         try
         {
-            s_logger.Info("Lost The Connection, Resuming");
-            await old.TellQuietlyAsync(new { kind = "resume" });
+            s_logger.Info($"Lost The Connection, Resuming, Helper {helper.Number}");
+            await helper.Peer.TellQuietlyAsync(new { kind = "resume" });
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop);
             limit.CancelAfter(s_resumeLimit);
-            await RejoinAsync(ended, limit.Token);
+            await RejoinAsync(helper, limit.Token);
 
             // Working Again Within The Limit, However It Healed, Or Lost
             while (
-                !ended.Task.IsCompleted
+                !helper.Ended.Task.IsCompleted
                 && !limit.IsCancellationRequested
-                && !await _page.IsConnectedAsync()
+                && !await _page.IsConnectedAsync(helper.Number)
             )
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), limit.Token)
                     .ContinueWith(_ => { }, TaskScheduler.Default);
             }
 
-            if (ended.Task.IsCompleted)
+            if (helper.Ended.Task.IsCompleted)
             {
                 return;
             }
 
-            if (await _page.IsConnectedAsync())
+            if (await _page.IsConnectedAsync(helper.Number))
             {
-                s_logger.Info("Resumed The Session");
+                s_logger.Info($"Resumed The Session, Helper {helper.Number}");
                 return;
             }
 
-            ended.TrySetResult("lost");
+            helper.Ended.TrySetResult("lost");
         }
         catch (Exception exception)
         {
             // Anything Unexpected Ends It, Never A Session Left Hanging
             s_logger.Error(exception, "Failed To Resume");
-            ended.TrySetResult("lost");
+            helper.Ended.TrySetResult("lost");
         }
         finally
         {
-            _resuming = false;
+            helper.Resuming = false;
         }
     }
 
     private async Task SayGoodbyeAsync(string? reason)
     {
         // Over The Picture's Link And The Relay, Whichever Still Works
+        var helpers = _helpers.ToList();
         await CallAsync("letsControl.stop", reason);
-        if (_peer is { } peer)
+        foreach (var helper in helpers)
         {
-            await peer.TellQuietlyAsync(new { kind = "bye", reason });
+            await helper.Peer.TellQuietlyAsync(new { kind = "bye", reason });
         }
     }
 
-    private async Task RejoinAsync(TaskCompletionSource<string> ended, CancellationToken limit)
+    private async Task RejoinAsync(Helper helper, CancellationToken limit)
     {
         // Back On The Relay, Then A Fresh Path Through ICE
-        while (!limit.IsCancellationRequested && !ended.Task.IsCompleted && _peer is { } old)
+        while (!limit.IsCancellationRequested && !helper.Ended.Task.IsCompleted)
         {
+            var old = helper.Peer;
             try
             {
                 var resumed = await old.ResumeAsync(
@@ -897,18 +1206,18 @@ public sealed class Sharing
                     limit
                 );
                 // Ended Or Replaced Meanwhile, The Late Link Just Closes
-                if (ended.Task.IsCompleted || _peer != old)
+                if (helper.Ended.Task.IsCompleted || helper.Peer != old)
                 {
                     await resumed.DisposeAsync();
                     return;
                 }
 
                 // Their Old Link Closing Now Means Nothing
-                _peer = resumed;
-                _partnerLeft = false;
+                helper.Peer = resumed;
+                helper.PartnerLeft = false;
                 await old.DisposeAsync();
-                _ = ForwardSignalsAsync(resumed, ended, _stop);
-                await CallAsync("letsControl.restart");
+                _ = ForwardSignalsAsync(helper);
+                await CallAsync("letsControl.restart", helper.Number);
                 return;
             }
             catch (Exception exception) when (Peer.IsNetworkFailure(exception))
@@ -920,30 +1229,27 @@ public sealed class Sharing
         }
     }
 
-    private async Task ForwardSignalsAsync(
-        Peer peer,
-        TaskCompletionSource<string> ended,
-        CancellationToken stop
-    )
+    private async Task ForwardSignalsAsync(Helper helper)
     {
-        // What The Helper's Page Sends Reaches This Page In Order
+        // What A Helper's Page Sends Reaches This Page In Order
+        var peer = helper.Peer;
         try
         {
             while (true)
             {
-                var message = await peer.ReceiveAsync(stop);
+                var message = await peer.ReceiveAsync(_stop);
                 var kind = message.GetProperty("kind").GetString();
                 if (kind == "signal" && message.GetProperty("data").GetString() is { } signal)
                 {
-                    await CallAsync("letsControl.signal", signal);
+                    await CallAsync("letsControl.signalTo", helper.Number, signal);
                 }
                 else if (kind == "resume")
                 {
-                    _ = ResumeAsync();
+                    _ = ResumeAsync(helper);
                 }
                 else if (kind == "bye")
                 {
-                    ended.TrySetResult("bye");
+                    helper.Ended.TrySetResult("bye");
                 }
             }
         }
@@ -951,26 +1257,22 @@ public sealed class Sharing
         {
             // Gone Before It Runs, Or The Relay Restarting Mid Session
             s_logger.Debug($"Stopped Forwarding Signals, {exception.GetType().Name}");
-            if (peer == _peer && exception is RelayClosedException { PartnerLeft: true })
+            if (peer == helper.Peer && exception is RelayClosedException { PartnerLeft: true })
             {
-                _partnerLeft = true;
+                helper.PartnerLeft = true;
             }
 
-            // A Message That Fails Its Seal Ends The Session
-            if (peer == _peer && exception is CryptographicException)
+            // A Message That Fails Its Seal Ends That Helper
+            if (peer == helper.Peer && exception is CryptographicException)
             {
                 s_logger.Warn("Refused A Changed Message");
-                ended.TrySetResult("lost");
+                helper.Ended.TrySetResult("lost");
             }
 
-            if (State != ShareState.Live)
+            // Gone Before It Started, Nothing More Is Sent
+            if (!helper.Connected.Task.IsCompleted)
             {
-                // Gone Before It Started, Nothing More Is Sent
-                ended.TrySetResult("left");
-                if (State == ShareState.Starting)
-                {
-                    await CallAsync("letsControl.stop");
-                }
+                helper.Ended.TrySetResult("left");
             }
         }
     }
@@ -981,21 +1283,19 @@ public sealed class Sharing
         var wasBusy = IsBusy;
         InputInjector.ReleaseAll();
         PointerHidden?.Invoke();
-        _peer = null;
-        _resuming = false;
+        _inviting?.Cancel();
+        _helpers.Clear();
         _theirsAt = 0;
+        _numbered = 0;
         Code = null;
-        ControlAllowed = false;
+        InviteCode = null;
         AskingToKeep = false;
         Paused = false;
         SoundShared = false;
-        Reconnecting = false;
         Screen = default;
         LiveSince = 0;
-        _askedAt = 0;
         _notice = null;
         _onDefault = true;
-        _partnerLeft = false;
         _heldBack = false;
         Set(ShareState.Connecting);
         if (wasBusy)

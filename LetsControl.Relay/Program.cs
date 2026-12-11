@@ -56,12 +56,14 @@ static RateLimitPartition<string> PerAddress(HttpContext context, int perMinute)
         return RateLimitPartition.GetNoLimiter("Refused");
     }
 
-    return RateLimitPartition.GetFixedWindowLimiter(
+    // Sliding, So No Window's Edge Lets Twice As Many Through
+    return RateLimitPartition.GetSlidingWindowLimiter(
         Relay.AddressOf(context),
-        _ => new FixedWindowRateLimiterOptions
+        _ => new SlidingWindowRateLimiterOptions
         {
             PermitLimit = perMinute,
             Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 6,
         }
     );
 }
@@ -97,9 +99,6 @@ internal sealed class Relay
     // Ponytail: Ten Connections An Address, Raise For Shared Offices
     private const int MostConnections = 10;
 
-    // Ponytail: 100 Waiting Resumes, Raise With The Connection Cap
-    private const int MostResumes = 100;
-
     private readonly IConfiguration _configuration;
     private readonly ILogger _logger;
     private readonly string[] _iceUrls;
@@ -107,7 +106,7 @@ internal sealed class Relay
     private readonly IceServer[] _plainIce;
     private readonly int _mostOpen;
     private readonly ConcurrentDictionary<string, Room> _rooms = new();
-    private readonly ConcurrentDictionary<string, Resuming> _resumes = new();
+    private readonly Dictionary<string, Resuming> _resumes = [];
     private readonly Dictionary<string, int> _heldBy = [];
     private int _open;
 
@@ -295,18 +294,12 @@ internal sealed class Relay
             return;
         }
 
-        if (!_resumes.ContainsKey(partnerKey) && _resumes.Count >= MostResumes)
-        {
-            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            Release(address);
-            return;
-        }
-
         WebSocket? other = null;
         try
         {
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            if (_resumes.TryRemove(partnerKey, out var first))
+            var mine = new Resuming(socket);
+            if (Meet(ownKey, partnerKey, mine) is { } first)
             {
                 other = first.Socket;
                 try
@@ -327,26 +320,11 @@ internal sealed class Relay
             }
             else
             {
-                // A Newer Try From One Side Replaces Its Stale One
-                if (_resumes.TryRemove(ownKey, out var stale))
-                {
-                    stale.Partner.TrySetCanceled();
-                }
-
-                var mine = new Resuming(socket);
-                if (!_resumes.TryAdd(ownKey, mine))
-                {
-                    return;
-                }
-
                 var waited = await Task.WhenAny(
                     mine.Partner.Task,
                     Task.Delay(s_resumeWait, context.RequestAborted)
                 );
-                if (
-                    waited != mine.Partner.Task
-                    && _resumes.TryRemove(new KeyValuePair<string, Resuming>(ownKey, mine))
-                )
+                if (waited != mine.Partner.Task && Forget(ownKey, mine))
                 {
                     return;
                 }
@@ -365,6 +343,38 @@ internal sealed class Relay
         {
             await EndAsync(other);
             Release(address);
+        }
+    }
+
+    private Resuming? Meet(string ownKey, string partnerKey, Resuming mine)
+    {
+        // One Step, So Two Sides Arriving At Once Always Meet
+        lock (_resumes)
+        {
+            if (_resumes.Remove(partnerKey, out var first))
+            {
+                return first;
+            }
+
+            // A Newer Try From One Side Replaces Its Stale One
+            if (_resumes.Remove(ownKey, out var stale))
+            {
+                stale.Partner.TrySetCanceled();
+            }
+
+            _resumes[ownKey] = mine;
+            return null;
+        }
+    }
+
+    private bool Forget(string ownKey, Resuming mine)
+    {
+        // Still Waiting Alone, Neither Taken Nor Replaced Meanwhile
+        lock (_resumes)
+        {
+            return _resumes.TryGetValue(ownKey, out var waiting)
+                && waiting == mine
+                && _resumes.Remove(ownKey);
         }
     }
 

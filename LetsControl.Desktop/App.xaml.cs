@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Windows;
 using LetsControl.Data.Helpers;
-using LetsControl.Desktop.Theming;
 using LetsControl.Services.Session;
 using LetsControl.Services.Storage;
+using LetsShared.Look;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
 using MudBlazor;

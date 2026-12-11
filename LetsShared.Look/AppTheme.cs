@@ -1,6 +1,6 @@
 using MudBlazor;
 
-namespace LetsControl.Desktop.Theming;
+namespace LetsShared.Look;
 
 public static class AppTheme
 {
@@ -108,7 +108,7 @@ public static class AppTheme
 
             // System
             OverlayDark = "rgba(0, 0, 0, 0.5)",
-            OverlayLight = "rgba(255, 255, 255, 0.15)",
+            OverlayLight = LineStrong,
             Black = "#000000",
             GrayLight = Colors.Gray.Lighten2,
             GrayLighter = Colors.Gray.Lighten4,

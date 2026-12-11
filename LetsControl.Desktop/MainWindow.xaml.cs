@@ -34,7 +34,7 @@ public partial class MainWindow : Window
     private readonly Controlling _controlling;
     private WindowState _windowedState;
     private Size _windowedSize;
-    private ShareState _shownState;
+    private bool _shownAsking;
     private SessionBar? _bar;
     private QuestionCard? _card;
     private CoreWebView2? _browser;
@@ -293,9 +293,10 @@ public partial class MainWindow : Window
 
     private void ShowSharing()
     {
-        // The Question Brings The Window Forward, Once
+        // The Question Brings The Window Forward, Once, For Every Helper
         var state = _sharing.State;
-        if (state == ShareState.Asking && _shownState != ShareState.Asking)
+        var asking = _sharing.IsAsking;
+        if (asking && !_shownAsking)
         {
             ShowInFront();
 
@@ -311,12 +312,12 @@ public partial class MainWindow : Window
             }
         }
 
-        if (state != ShareState.Asking)
+        if (!asking)
         {
             CloseCard();
         }
 
-        _shownState = state;
+        _shownAsking = asking;
 
         // The Capture Starts While Connecting, Rests When Paused, Ends After
         var sharing = _sharing.Screen.Width > 0 && state is ShareState.Starting or ShareState.Live;

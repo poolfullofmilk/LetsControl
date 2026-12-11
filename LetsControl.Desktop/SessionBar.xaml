@@ -50,6 +50,29 @@
                         />
                     </StackPanel>
                 </Border>
+                <!-- How Many Helpers, Once There Are Two Or More -->
+                <Border
+                    x:Name="CountChip"
+                    DockPanel.Dock="Left"
+                    Margin="8,0,0,0"
+                    Style="{StaticResource OverlayChip}"
+                    Visibility="Collapsed"
+                >
+                    <StackPanel Orientation="Horizontal">
+                        <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path x:Name="CountIcon" Fill="{StaticResource TextPrimary}" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="Count"
+                            Margin="4,0,0,0"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource TextPrimary}"
+                        />
+                    </StackPanel>
+                </Border>
                 <Button
                     x:Name="MoveButton"
                     DockPanel.Dock="Right"

@@ -2,10 +2,10 @@
 
 <PageTitle>Take Control</PageTitle>
 
-@if (Controlling.IsBusy)
-{
-    <MudElement HtmlTag="div"
-                Class="page-fill fill-column">
+<MudElement HtmlTag="div"
+            Class="page-fill fill-column">
+    @if (Controlling.IsBusy)
+    {
         <Header Title="Their Screen"
                 Fills>
             <TitleContent>
@@ -13,9 +13,8 @@
                 <MudChip T="string"
                          Icon="@(Controlling.ControlAllowed ? Icons.Material.Rounded.Mouse : Icons.Material.Rounded.DesktopWindows)"
                          Size="Size.Small"
-                         Variant="Variant.Text"
-                         Class="ma-0">
-                    @(Controlling.ControlAllowed ? "In Control" : "View Only")
+                         Variant="Variant.Text">
+                    @ControlText
                 </MudChip>
                 <MudSpacer />
                 @if (Controlling.State == ControlState.Live)
@@ -27,7 +26,6 @@
                     @* Ask Button *@
                     <IconButton Icon="@Icons.Material.Rounded.Mouse"
                                 Text="Ask for Control"
-                                DisabledText="@(Controlling.Asked ? "Asked for Control" : null)"
                                 Disabled="@(Controlling.State != ControlState.Live || Controlling.Asked)"
                                 OnClick="Controlling.AskForControlAsync" />
                 }
@@ -77,79 +75,79 @@
                 </MudElement>
             </ChildContent>
         </Header>
-    </MudElement>
-}
-else
-{
-    <Header Title="Take Control">
-        <MudStack Spacing="6"
-                  Class="panel-column">
-            @if (Peer.Outdated)
-            {
-                @* Update Panel *@
-                <UpdatePanel />
-            }
-            else
-            {
-                @* Code Panel *@
-                <Panel Title="Their Code">
-                    <MudStack Row
-                              AlignItems="AlignItems.Center"
-                              Spacing="4"
-                              Class="code-row">
-                        <MudTextField T="string"
-                                      @bind-Value="_code"
-                                      Label="Code"
-                                      Placeholder="123 456 789"
-                                      Variant="Variant.Outlined"
-                                      Margin="Margin.Dense"
-                                      Immediate
-                                      AutoFocus
-                                      MaxLength="20"
-                                      InputMode="InputMode.numeric"
-                                      Disabled="@(Controlling.State != ControlState.Off)"
-                                      OnKeyDown="OnKeyDownAsync"
-                                      Class="my-0" />
-                        @if (Controlling.State == ControlState.Off)
-                        {
-                            @* Connect Button *@
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Info"
-                                       StartIcon="@Icons.Material.Rounded.Login"
-                                       Disabled="@(SessionCode.RoomOf(_code) is null)"
-                                       OnClick="ConnectAsync">
-                                Connect
-                            </MudButton>
-                        }
-                        else
-                        {
-                            @* Cancel Button *@
-                            <MudButton Variant="Variant.Text"
-                                       Color="Color.Error"
-                                       OnClick="Controlling.StopAsync">
-                                Cancel
-                            </MudButton>
-                        }
-                    </MudStack>
-                    <MudText Typo="Typo.body2"
-                             Class="mud-text-secondary pb-4">
-                        Ask them to open LetsControl and read you their code
-                    </MudText>
-                </Panel>
-            }
-            @if (Controlling.State == ControlState.Connecting)
-            {
-                @* Checking Notice, Unseen When Quick *@
-                <Notice Severity="Severity.Info"
-                        Text="Checking the code"
-                        Class="delayed" />
-            }
-            else if (Controlling.State == ControlState.Waiting)
-            {
-                @* Waiting Notice *@
-                <Notice Severity="Severity.Info"
-                        Text="Waiting for them to say yes" />
-            }
-        </MudStack>
-    </Header>
-}
+    }
+    else
+    {
+        <Header Title="Take Control">
+            <MudStack Spacing="6"
+                      Class="panel-column">
+                @if (Peer.Outdated)
+                {
+                    @* Update Panel *@
+                    <UpdatePanel />
+                }
+                else
+                {
+                    @* Code Panel *@
+                    <Panel Title="Their Code">
+                        <MudStack Row
+                                  AlignItems="AlignItems.Center"
+                                  Spacing="4"
+                                  Class="code-row">
+                            <MudTextField T="string"
+                                          @bind-Value="_code"
+                                          Label="Code"
+                                          Placeholder="123 456 789"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Immediate
+                                          AutoFocus
+                                          MaxLength="20"
+                                          InputMode="InputMode.numeric"
+                                          Disabled="@(Controlling.State != ControlState.Off)"
+                                          OnKeyDown="OnKeyDownAsync"
+                                          Class="my-0" />
+                            @if (Controlling.State == ControlState.Off)
+                            {
+                                @* Connect Button *@
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Info"
+                                           StartIcon="@Icons.Material.Rounded.Login"
+                                           Disabled="@(SessionCode.RoomOf(_code) is null)"
+                                           OnClick="ConnectAsync">
+                                    Connect
+                                </MudButton>
+                            }
+                            else
+                            {
+                                @* Cancel Button *@
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Error"
+                                           OnClick="Controlling.StopAsync">
+                                    Cancel
+                                </MudButton>
+                            }
+                        </MudStack>
+                        <MudText Typo="Typo.body2"
+                                 Class="mud-text-secondary pb-4">
+                            Ask them to open LetsControl and read you their code
+                        </MudText>
+                    </Panel>
+                }
+                @if (Controlling.State == ControlState.Connecting)
+                {
+                    @* Checking Notice, Unseen When Quick *@
+                    <Notice Severity="Severity.Info"
+                            Text="Checking the code"
+                            Class="delayed" />
+                }
+                else if (Controlling.State == ControlState.Waiting)
+                {
+                    @* Waiting Notice *@
+                    <Notice Severity="Severity.Info"
+                            Text="Waiting for them to say yes" />
+                }
+            </MudStack>
+        </Header>
+    }
+</MudElement>
