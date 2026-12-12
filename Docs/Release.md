@@ -1,33 +1,53 @@
-# LetsControl, Publish And The Demo
+# LetsControl, Release
 
-The build and publish notes, the demo and how it is made, the README and how a release goes. Read before a release, before touching the csproj or the `Tests/Demo` scripts. Part of `CLAUDE.md`, its rules bind the same way.
+Only when the owner says publish. The release commit is the tested tree plus the version bump: nothing that passed runs again and no separate check agent runs, since the release verify below is the check.
 
-## Publish
+## Steps
+1. `git pull` first, since the owner edits the README on GitHub. Change the README only where a fact changed, and make a fresh demo only when a screen it shows changed.
+2. Bump `<Version>` in `LetsControl.Desktop.csproj` by one patch step (`1.0.8` becomes `1.0.9`), unless the owner names another: LetsControl keeps LetsClip's three part versions, overriding the global two part rule.
+3. Commit and push to `master`, with a Title Case title that names no version.
+4. Publish after the commit, since the exe stamps that commit for What Changed. Delete `*/bin/Release` and `*/obj/Release` so nothing stale ships, check that `dotnet --list-sdks` holds the newest 11.0.x (the exe carries the build PC's runtime patch), then run `dotnet publish LetsControl.Desktop -c Release -o <empty folder>` (never with a custom `BaseOutputPath`), which leaves the exe alone there. When the machine wide SDK is behind and nobody can answer its admin prompt, Microsoft's `dotnet-install.ps1 -Version <sdk> -InstallDir <scratch folder> -NoPath` installs one beside, used first on `PATH` and as `DOTNET_ROOT`, run from PowerShell.
+5. The lone exe test: copy the exe alone into an empty folder (a started exe installs itself and is deleted afterwards), start it through an `explorer.exe` script with the owner's copy closed, see a code from the relay, and close it. A Release exe always installs for real (`Docs/Verify.md`, Driving A Release Copy).
+6. Sign and release in Git Bash; the exe is the only asset and the signature the whole body, and installs refuse anything unsigned:
+   ```bash
+   openssl dgst -sha256 -sign ~/.letscontrol/update-signing.pem LetsControl_v<version>.exe | base64 -w0 > signature.txt
+   gh release create v<version> LetsControl_v<version>.exe --title "LetsControl v<version>" --notes-file signature.txt
+   ```
+7. Verify in Git Bash:
+   ```bash
+   R=poolfullofmilk/LetsControl
+   curl -sI https://github.com/$R/releases/latest | grep -i ^location            # the new tag
+   gh api repos/$R/releases/latest -q '.assets[0].digest'                         # sha256: of the local exe
+   gh api repos/$R/releases/latest -q .body | tr -d '\r\n' | base64 -d > signature.der
+   openssl pkey -in ~/.letscontrol/update-signing.pem -pubout -out public.pem
+   openssl dgst -sha256 -verify public.pem -signature signature.der LetsControl_v<version>.exe   # Verified OK
+   ```
+8. The real-install update test, only when `LetsShared.Desktop/Updates` or the install code in `App.xaml.cs` changed: publish a second exe one version back (`-p:Version=<previous>`) from the tree before the release commit, so What Changed has something to show, install it and update it with Update Now (`Docs/Verify.md`, Driving A Release Copy). Otherwise the signature verify is enough.
+9. Only now raise `Update.Latest` in `LetsControl.Relay/appsettings.json` to the new version, since sooner would refuse every copy before the new one can be downloaded. Commit it on its own, push, and deploy the relay once, carrying any relay change with it.
+10. Two minutes after the release went up, delete the previous one with its tag (`gh release delete v<old> --yes --cleanup-tag`, then `git tag -d v<old>`) and leave one workflow run (`CLAUDE.md`, Every Repository Of The Owner's).
 
-- One self contained exe, `LetsControl_v<Version>.exe`, 85.9 MB for v1.0: `IncludeAllContentForSelfExtract` and the `BundleWebRoot` target pack `wwwroot` inside it, unpacked once on first start, and a newer version removes the older unpacked copies at start (`OldUnpacks`); ReadyToRun; `NETSDK1244` turned into a message, like LetsClip. `RemoveLooseWebRoot` deletes the loose `wwwroot` only from a single file publish, so a Debug publish (the two network test's build) keeps it.
-- Before publishing, check the .NET 11 SDK is the newest 11.0.x (`dotnet --list-sdks` against the .NET download page): the self contained exe carries whatever runtime patch the build PC has. When the machine wide one is behind and nobody can answer the admin prompt, Microsoft's signed `dotnet-install.ps1 -Version <sdk> -InstallDir <scratch folder> -NoPath` installs it beside, and the publish runs with that folder first on `PATH` and as `DOTNET_ROOT` (v1.0.6, 11.0.101 with the 11.0.1 security runtime, while the PC had 11.0.100); run it from PowerShell, since Git Bash's `tar` reads `C:` as a host.
-- `dotnet publish LetsControl.Desktop -c Release -o <folder>` leaves only the exe there; `Directory.Build.props` embeds the shared projects' symbols too, whose own csprojs do not, else its `.pdb` lands beside the exe. Without `-o`, publishing while a Debug `bin` exists beside a custom `BaseOutputPath` can pull that `bin` in as content; with `-o` and no `BaseOutputPath` it never did.
-- The lone exe test: copy the exe alone into an empty folder and start it there (`Docs/Verify.md`).
-- `.github/workflows/build.yml` restores in locked mode, builds Release with warnings as errors, runs the relay test (`node Tests/relay.mjs Release` on Node 24), `dotnet format analyzers` and `style` at info on every project and `dotnet csharpier check .` (CSharpier 1.4.2 from `.config/dotnet-tools.json`) on every push and every Monday morning, like LetsClip's. Since 30 November 2026 it reads the code only (`permissions: contents: read`), keeps no token in the checkout (`persist-credentials: false`), pins every action by commit with its version in a comment above, stops after 20 minutes, and no longer runs twice for a pull request (pushes cover every branch). Dependabot (`.github/dependabot.yml`) checks NuGet packages and the actions every week. RazorStyle and the comment and Title Case scans stay local.
-- Versions: `<Version>1.0.7</Version>` in the Desktop csproj (the relay carries its own `1.0`), shown as `v1.0.7` in About and the log. The next release is `1.0.8`, LetsClip's patch steps.
+## Deploying The Relay
+```powershell
+dotnet publish LetsControl.Relay -c Release -o <folder>
+Push-Location <folder>; C:\Windows\System32\tar.exe -a -cf ..\relay.zip *; Pop-Location
+az webapp deploy -g General -n LetsControl --subscription "Mijn Azure Abonnement" --src-path <zip> --type zip
+```
+- Every `az` call names the subscription, since the work laptop's default is the employer's; the laptop signs in with `az login --use-device-code`. Zip with Windows' own `tar`, never `Compress-Archive`, which writes backslashes that Linux reads as file names.
+- If Kudu answers 403, post the zip to `https://letscontrol.scm.azurewebsites.net/api/zipdeploy?isAsync=true` with a bearer token from `az account get-access-token --subscription "Mijn Azure Abonnement" --resource https://management.azure.com`, then poll `/api/deployments/latest` until `complete`. With basic authentication off, the CLI's poll can keep saying `Starting the site` long after; `/api/logs/docker` shows `Site started`.
+- The old container answers for about a minute. Then probe the gate in Git Bash:
+  ```bash
+  probe() { curl -s -o /dev/null --http1.1 --max-time 8 -w '%{http_code}\n' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$@"; }
+  probe -H 'LetsControl-Version: <old>' https://letscontrol.azurewebsites.net/host   # 426
+  probe -H 'LetsControl-Version: <new>' https://letscontrol.azurewebsites.net/host   # 101
+  ```
+- Live sessions carry on through the restart and waiting codes get a new one. The relay stays a normal publish: trimmed, ReadyToRun and Native AOT builds measured no clear win.
 
-## Releasing
-
-- Only when the owner says publish (`CLAUDE.md`, step 8): `git pull`, publish, the lone exe test, a fresh demo if the screens it shows changed, the README, the version, one commit, push to `master`, then `gh release create v<version> <exe> --title "LetsControl v<version>" --notes "SHA-256: <hash>"` with the exe as its only asset and its hash (`(Get-FileHash <exe> -Algorithm SHA256).Hash`) as the whole body; two minutes later, like LetsClip's since 2 December 2026, delete the previous release with its tag and every workflow run but the release commit's. Until v1.0.3 the body was empty; the hash is the owner's pick of 30 November 2026 (`Keep private, hash only`), made that evening before they turned the repository public, and older releases still go (`Delete as today`), since the relay refuses every older copy anyway.
-- The relay goes with it, once the release is up: set `Update.Latest` in `LetsControl.Relay/appsettings.json` to the released version and deploy the relay (`Docs/Relay.md`), one deploy and one restart carrying any relay change and the new version together, so every older copy is told to update (the owner's rule of 27 November 2026, every release, however small). Until v1.0.4 the version was the app setting `Update__Latest`, raised after a separate deploy, and the site restarted twice. v1.0.1 is the first release that needed both: its relay adds `/resume`, the version gate and the abuse limits. v1.0.4's relay went out ahead of its release on 30 November 2026, still at `1.0.3`, for the two network test of the resume's new path; it serves v1.0.3 unchanged.
-- Since v1.0.7 the owner releases from the work laptop too (`everything happens on this laptop, everything possible`, 11 December 2026): its git pushes go through `gh`'s own sign in, the Azure CLI takes `--subscription "Mijn Azure Abonnement"` on every call and leaves the default alone, and SDK 11.0.101 is installed machine wide. Before that, a round done on the work laptop was never released from there, like LetsClip's: its git identity is the owner's work account and its Azure CLI the employer's. It is committed to a `temp` branch with a `HANDOFF.md` at the root and pushed there; on the gaming PC a session brings it onto `master` as one squashed commit, runs what the handoff lists (the tests the laptop could not run), deletes `HANDOFF.md` and `temp`, and releases only on the owner's word.
-- `poolfullofmilk/LetsControl` is MIT, described as `Lets someone you trust see and control your screen, only after you say yes`: the owner's word for the first publish on 26 November 2026 was `Private repo MIT, with a publish`, and on 30 November 2026 they made it public themselves (`I just made the repository public so keep that in mind`). Since then the update panel's `releases/latest` opens for anyone, where outsiders got a 404 before (H11 of the review), and a later signed updater can read `releases/latest` without a token.
-- Later rounds, not built: signed self updates like LetsClip's `Updater` (ECDSA signature in the release body), an install to `%LocalAppData%\Programs\LetsControl` with a Start menu entry, code signing.
-
-## The README
-
-- LetsClip's rules: short, the demo right under the title, then Features, Quick start, Important and Technical details, a handful of plain bullets each, sentence case, no stills.
-- Few words about scams there too (the owner's ask of 27 November 2026): Important keeps one plain line about saying yes only to someone you asked for help, not a warning about banks and police.
+## The Exe
+- One self contained exe of about 111 MB: `IncludeAllContentForSelfExtract` and the `BundleWebRoot` target pack `wwwroot` inside it, unpacked on first start; ReadyToRun; `NETSDK1244` turned into a message, like LetsClip's. `RemoveLooseWebRoot` deletes the loose `wwwroot` only from a single file publish.
+- The `AddCommit` target stamps the commit (`AppInfo.Commit`) that What Changed counts from, and `Directory.Build.props` embeds the shared projects' symbols, else their `.pdb` lands beside the exe.
 
 ## The Demo
-
-- `Demo/Demo.webp`, the README's one picture, with no link beside it: `Demo/Demo-Full.webp`, the same frames at full resolution (28 November 2026), went with its README link on 1 December 2026, the owner's pick. It shows two screens side by side, labelled `Sharing PC` (a red dot) and `Helping PC` (a light blue dot), the whole story in about 19 s: the helper types the code the sharer shows, the sharer allows control, both sides go live with the frame and bar on the sharing PC, the helper turns Night Light on remotely and the stage warms, the sharer stops from the bar, both sides reset. Until 28 November 2026 the switch was `Office Wi-Fi`, which read as the session's own network changing, and the bar going a moment later looked like a dropped link rather than Stop Sharing.
-- Made on the owner's PC by the repo's scripts, with the relay on Azure and nobody touching the PC (each pass takes the screen for about a minute). Python 3.13 and Pillow must be on `PATH` (installed for the user on 26 November 2026; Windows' `python` alias otherwise opens the Store):
+`Demo/Demo.webp` is the README's one picture: both screens side by side, `Sharing PC` and `Helping PC`, the whole story in about 19 s (the code typed, Allow Control, the frame and bar, Night Light turned on remotely, Stop Sharing). It is made on the gaming PC's own 2560 x 1440 screen at 125% with the relay on Azure and nobody touching the PC, since each pass takes the screen for about a minute, with Python 3.13 and Pillow on `PATH`:
 
 ```powershell
 powershell -File Tests\Demo\Set-Stage.ps1 -ShowBar
@@ -38,15 +58,7 @@ powershell -File Tests\Demo\Set-Stage.ps1 -Stop
 python Tests\Demo\compose.py "$env:TEMP\LetsControl Tests\pass2" "$env:TEMP\LetsControl Tests\pass1" Demo\Demo.webp LetsControl.Desktop\Icon.ico
 ```
 
-- `compose.py` still reads `DEMO_ZOOM`, which draws the same layout bigger (2560 / 768 is each screen at its native pixels, about 80 s and 6 GB of memory); 1, the default, is the README size.
-
-- `Set-Stage.ps1` builds Debug, opens `stage.html` full screen on the main monitor in Edge InPrivate (a fresh Edge profile signed itself in with the owner's Microsoft account and covered the screen with a sync dialog on 26 November 2026), starts the sharer centred on the main monitor (62.5% by 69.5% of it) and the helper on another monitor, sharing `Screen 1`. The stage scales its 1080p layout to any screen (`zoom` from `innerWidth / 1536`).
-- Pass 1 (`bar`) runs the story with the bar kept in captures and films the screen ten times a second (`grab.py`), then photographs it once (`peek.py`, `bar.json`) and stays live 3 s longer than pass 2 will, so every live frame of pass 2 has a bar frame. Pass 2 (`record`) runs it again with the bar kept out of captures, as people see it, filming the sharing screen and the helper's page (`Page.startScreencast`), and moving the real pointer for the sharer's own clicks (`Move-Pointer.ps1`).
-- `compose.py` draws each 100 ms: the sharing screen from pass 2 with the taskbar strip covered by the stage and, while live, the bar filmed in pass 1 at the same time after going live (so its time ticks) and the red frame; the helper's page in a window of its own shape on a calm wallpaper with its pointer; both scaled to 768 x 432 with rounded corners and their labels. Identical frames merge, so Pillow writes fewer frames with longer durations.
-- Check it frame by frame: decode every frame with Pillow, make contact sheets with each frame's time, and look at the key moments full size (the code typed, the dialog, live, the switch, the stop, the reset). The bar and frame end exactly at the Stop click (`stopped` in `events.json`).
-- 26 November 2026: 187 frames composed (108 after merging), 18.7 s, 340 KB, with the 32 px code and the bar's ticking time.
-- 11 December 2026 just after midnight, for v1.0.6 with the shared look (full width notices, the pages under a still title): 188 frames composed (117 after merging), 18.8 s, 376 KB, every key moment and the sharing screen's corners clean on the first take.
-- 1 December 2026 just after midnight, for v1.0.5 with View Only as the dialog's coloured choice and no Type Text: 187 frames composed (115 after merging), about 19 s, 380 KB, the full one 2.3 MB. The first pass 2 stopped at the dialog: the sharer's real click brought its window forward, which restarted the question's half second guard, so the click that should answer was ignored; the guard now restarts only when LetsControl brings the window forward itself. The second caught a LetsClip notification (`Save Hotkey Taken`) in the sharing screen's corner, so pass 2 was filmed again; look at the corners of the sharing screen frame by frame before keeping a demo.
-- 29 November 2026, for v1.0.3 with the Screen row on Allow Control: 188 frames composed (115 after merging), 380 KB, the full one 2.2 MB. Start from empty `pass1` and `pass2` folders: a `stop` file left in one by an earlier demo makes `grab.py` stop at once and truncate its frame list, and `compose.py` then fails on an empty list.
-- 28 November 2026, for v1.0.2 with both monitors (the helper's window on the portrait one, the sharer's centred on the main one, Night Light in place of `Office Wi-Fi`, the two line bar): 202 frames composed (124 after merging), 20 s, 403 KB. `Set-Stage.ps1` now deletes each sandbox's `settings.json` first, since a copy left pointing at the edge pass's local relay showed no code, and `compose.py` skips a filmed frame whose bar is empty: the bar can lose the top for the instant between a click on the topmost stage and its foreground hook raising it again.
-- 28 November 2026, for v1.0.1 on one monitor (`Set-Stage.ps1` shares `Entire screen` there, the helper's window bottom right, clear of the switch): 200 frames (118 after merging), 20.0 s, 337 KB, with the dialog's one line and the bar's mode chip and Pause.
+- Start from empty `pass1` and `pass2` folders: a `stop` file left in one makes `grab.py` stop at once.
+- The Edge stage is always InPrivate: a fresh Edge profile signs itself in with the owner's Microsoft account and covers the screen with a sync dialog.
+- Look at every frame before keeping it (contact sheets with each frame's time, the key moments full size), the corners included: a LetsClip notification once sat in the sharing screen's corner. The bar and frame must end exactly at the Stop click (`stopped` in `events.json`).
+- `DEMO_ZOOM` draws the same layout bigger (`2560 / 768` gives each screen its native pixels); 1 is the README size.
