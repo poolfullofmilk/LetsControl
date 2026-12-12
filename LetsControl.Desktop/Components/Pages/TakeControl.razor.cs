@@ -16,6 +16,12 @@ public partial class TakeControl : IDisposable
     [Inject]
     public required IJSRuntime JavaScript { get; set; }
 
+    [Inject]
+    public required IDialogService DialogService { get; set; }
+
+    [Inject]
+    public required ISnackbar Snackbar { get; set; }
+
     private string? _code;
 
     // A Greyed Ask Has No Tooltip, The Chip Says Why

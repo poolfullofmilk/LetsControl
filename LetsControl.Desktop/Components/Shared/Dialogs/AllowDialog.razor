@@ -6,7 +6,10 @@
                      Closable="false" />
     </TitleContent>
     <DialogContent>
-        <MudText Typo="Typo.body1">Only say yes if you asked them for help</MudText>
+        <MudText Typo="Typo.body2"
+                 Class="text-relaxed">
+            Only say yes if you asked them for help
+        </MudText>
     </DialogContent>
     <DialogActions>
         @* Deny Button *@
@@ -15,14 +18,14 @@
             Deny
         </MudButton>
         @* View Only Button *@
-        <MudButton Variant="Variant.Filled"
+        <MudButton Variant="Variant.Text"
                    Color="Color.Info"
                    StartIcon="@Icons.Material.Rounded.DesktopWindows"
                    OnClick="() => Answer(ShareAnswer.ViewOnly)">
             View Only
         </MudButton>
         @* Allow Control Button *@
-        <MudButton Variant="Variant.Outlined"
+        <MudButton Variant="Variant.Text"
                    StartIcon="@Icons.Material.Rounded.Mouse"
                    OnClick="() => Answer(ShareAnswer.Control)">
             Allow Control

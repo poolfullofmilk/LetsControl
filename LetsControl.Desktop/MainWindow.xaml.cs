@@ -44,6 +44,10 @@ public partial class MainWindow : Window
     private SoundCapture? _sound;
     private bool _ending;
 
+    // A Session Or Its Question, Which No Update Cuts
+    public bool IsInSession =>
+        _sharing.IsBusy || _sharing.IsAsking || _controlling.State != ControlState.Off;
+
     public MainWindow(IServiceProvider services, Sharing sharing, Controlling controlling)
     {
         InitializeComponent();

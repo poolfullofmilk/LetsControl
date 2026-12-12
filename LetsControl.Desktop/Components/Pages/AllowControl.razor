@@ -11,12 +11,8 @@
             {
                 case ShareState.Outdated:
                     @* Update Panel *@
-                    <UpdatePanel Name="@AppInfo.DisplayName"
-                                 Text="This version is out of date, get the new one to keep going"
-                                 ButtonText="Get the New Version"
-                                 Icon="@Icons.Material.Rounded.Download"
-                                 OnClick="() => Explorer.Open(AppInfo.ReleasesPage)"
-                                 Class="fade-in" />
+                    <UpdatePanel Text="This version is out of date, update to keep going"
+                                 UpdateFound="release => MainLayout.OfferUpdateAsync(DialogService, Snackbar, release)" />
                     break;
                 case ShareState.Offline:
                     @* Offline Panel *@
@@ -26,18 +22,10 @@
                                   AlignItems="AlignItems.Center"
                                   Spacing="4"
                                   Class="code-row">
-                            <MudText Typo="Typo.body2"
-                                     Class="mud-text-secondary">
-                                Could not reach the server, check your internet
-                            </MudText>
-                            <MudSpacer />
-                            @* Try Again Button *@
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Info"
-                                       StartIcon="@Icons.Material.Rounded.Refresh"
-                                       OnClick="Sharing.TryAgain">
-                                Try Again
-                            </MudButton>
+                            @* Server Offline *@
+                            <ServerOffline Text="Could not reach the server, check your internet"
+                                           ButtonText="Try Again"
+                                           OnClick="Sharing.TryAgain" />
                         </MudStack>
                     </Panel>
                     break;
@@ -84,6 +72,7 @@
                                 {
                                     @* Cancel Invite Button *@
                                     <MudButton Variant="Variant.Text"
+                                               Color="Color.Error"
                                                OnClick="Sharing.CancelInvite">
                                         Cancel
                                     </MudButton>
@@ -91,7 +80,7 @@
                                 else
                                 {
                                     @* Get Code Button *@
-                                    <MudButton Variant="Variant.Filled"
+                                    <MudButton Variant="Variant.Text"
                                                Color="Color.Info"
                                                StartIcon="@Icons.Material.Rounded.PersonAdd"
                                                OnClick="Sharing.Invite">
@@ -119,7 +108,7 @@
                                   Spacing="2"
                                   Class="pt-3 pb-4">
                             @* Stop Button *@
-                            <MudButton Variant="Variant.Filled"
+                            <MudButton Variant="Variant.Text"
                                        Color="Color.Error"
                                        StartIcon="@Icons.Material.Rounded.StopScreenShare"
                                        OnClick="Sharing.StopAsync">

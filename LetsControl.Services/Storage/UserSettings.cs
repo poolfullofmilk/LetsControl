@@ -10,7 +10,8 @@ public sealed record UserSettings(
     string? Server = null,
     WindowBounds? Window = null,
     bool BarInCorner = false,
-    string? Screen = null
+    string? Screen = null,
+    string? SeenCommit = null
 )
 {
     private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();

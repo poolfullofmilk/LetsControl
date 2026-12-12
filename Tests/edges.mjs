@@ -939,7 +939,8 @@ const groups = [
                 for (const text of read.texts ?? []) {
                     if (["View Only", "In Control"].includes(text.name)) places["bar mode left"] = `${Math.round(text.x - text.width / 2)}`;
                 }
-                const page = await helper.evaluate(`Object.fromEntries([...document.querySelectorAll(".header-row > *, .mud-appbar .mud-icon-button")].filter((each) => !each.matches(".picture-chip, .flex-grow-1") && !each.querySelector(".picture-chip")).map((each, index) => { const r = each.getBoundingClientRect(); const label = each.getAttribute("aria-label") ?? each.querySelector("button[aria-label]")?.getAttribute("aria-label"); return ["page " + (label ?? each.className.split(" ")[0] + " " + index), Math.round(r.left * 4) / 4 + "," + Math.round(r.top * 4) / 4]; }))`);
+                // The Picture Chip's Width Follows Its Text
+                const page = await helper.evaluate(`Object.fromEntries([...document.querySelectorAll(".header-row > *, .mud-appbar .mud-icon-button")].filter((each) => !each.matches(".tabular, .flex-grow-1") && !each.querySelector(".tabular")).map((each, index) => { const r = each.getBoundingClientRect(); const label = each.getAttribute("aria-label") ?? each.querySelector("button[aria-label]")?.getAttribute("aria-label"); return ["page " + (label ?? each.className.split(" ")[0] + " " + index), Math.round(r.left * 4) / 4 + "," + Math.round(r.top * 4) / 4]; }))`);
                 return { texts: read.texts ?? [], places: { window: read.window ? `${read.window.left},${read.window.top},${read.window.width},${read.window.height}` : "none", ...places, ...page } };
             };
             const firstLayout = (await layout()).places;
@@ -1065,6 +1066,8 @@ const groups = [
 
             // Alt+F4 In The Helper's Window Keeps It Open
             await session("View Only");
+            // Over Other Apps, So Real Clicks Reach It
+            keepOnTop("b", true);
             const [left, top, right, bottom] = helperWindow();
             const altResults = [];
             for (const [x, y] of [[left + 160, top + 28], [(left + right) / 2, (top + bottom) / 2]]) {
@@ -1094,6 +1097,7 @@ const groups = [
             const want = "MetaLeft+ MetaLeft- AltLeft+ Tab+ Tab- AltLeft- AltLeft+ F4+ F4- AltLeft- KeyA+ KeyA-";
             goHome();
             check("every key on the helper's keyboard goes to their PC", sent === want && stillFront && openAfter, `sent ${sent}, helper still in front ${stillFront}, still open ${openAfter}`);
+            keepOnTop("b", false);
             await endSession();
         },
     },
@@ -1400,6 +1404,7 @@ const groups = [
                 });
             }
             await type("100000000");
+            await helper.until(`!!${connectButton} && !${connectButton}.disabled`, 5).catch(() => null);
             await helper.clickText("button", "Connect");
             const refused = await toast(helper, "Too many tries");
             check("too many tries", refused, await toasts(helper));

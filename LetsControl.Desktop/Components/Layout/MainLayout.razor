@@ -4,10 +4,12 @@
           HomeText="Back to Allow Control"
           ShowsNavigation="@(!Controlling.IsBusy)">
     <BarStart>
-        <MoreMenu LogsFolder="@AppInfo.LogsDirectory"
-                  Name="@AppInfo.DisplayName"
-                  Version="@($"{AppInfo.VersionText} · {AppInfo.Author}")"
-                  Description="Lets someone you trust see and control your screen, only after you say yes" />
+        @* More Menu *@
+        <MoreMenu Dot="@(s_availableUpdate is not null)"
+                  LogsFolder="@AppInfo.LogsDirectory"
+                  PrivacyNote="It names your monitors, so read it first"
+                  Description="Lets someone you trust see and control your screen, only after you say yes"
+                  UpdateFound="OfferByHandAsync" />
     </BarStart>
     <BarEnd>
         @* Session Chip *@

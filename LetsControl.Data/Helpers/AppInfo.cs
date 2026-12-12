@@ -15,8 +15,13 @@ public static class AppInfo
     public static Version Version { get; } =
         Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
 
-    // Shown Like The Release Tags, v1.0
-    public static string VersionText { get; } = "v" + Version.ToString(Version.Build > 0 ? 3 : 2);
+    // Built From This Commit, GitHub Lists What Changed Since
+    public static string? Commit { get; } =
+        Assembly
+            .GetEntryAssembly()
+            ?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "Commit")
+            ?.Value;
 
     // Windows 11 Keeps The Old Version Number, Its Build Tells
     public static string WindowsText { get; } =
@@ -32,10 +37,6 @@ public static class AppInfo
     // STUN Only, Fixed So No Relay Adds Its Own
     public const string IceServers =
         "[{\"urls\":[\"stun:stun.cloudflare.com:3478\",\"stun:stun.l.google.com:19302\"]}]";
-
-    // Where An Outdated Copy Sends People For The Newest
-    public const string ReleasesPage =
-        "https://github.com/poolfullofmilk/LetsControl/releases/latest";
 
     // Tests Keep Every Write Under This Folder
     public static readonly string? SandboxRoot = TestSwitch("LETSCONTROL_ROOT") is { } root

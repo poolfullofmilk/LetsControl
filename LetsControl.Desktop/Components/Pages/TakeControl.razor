@@ -89,12 +89,8 @@
                 @if (Peer.Outdated)
                 {
                     @* Update Panel *@
-                    <UpdatePanel Name="@AppInfo.DisplayName"
-                                 Text="This version is out of date, get the new one to keep going"
-                                 ButtonText="Get the New Version"
-                                 Icon="@Icons.Material.Rounded.Download"
-                                 OnClick="() => Explorer.Open(AppInfo.ReleasesPage)"
-                                 Class="fade-in" />
+                    <UpdatePanel Text="This version is out of date, update to keep going"
+                                 UpdateFound="release => MainLayout.OfferUpdateAsync(DialogService, Snackbar, release)" />
                 }
                 else
                 {
@@ -120,7 +116,7 @@
                             @if (Controlling.State == ControlState.Off)
                             {
                                 @* Connect Button *@
-                                <MudButton Variant="Variant.Filled"
+                                <MudButton Variant="Variant.Text"
                                            Color="Color.Info"
                                            StartIcon="@Icons.Material.Rounded.Login"
                                            Disabled="@(SessionCode.RoomOf(_code) is null)"

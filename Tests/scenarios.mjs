@@ -95,7 +95,7 @@ const started = Date.now();
 await enter(third);
 await asked();
 const askedAfter = Date.now() - started;
-const emphasis = await sharer.evaluate(`[...document.querySelectorAll(".mud-dialog button")].map((each) => each.innerText.trim() + (each.className.includes("filled-info") ? " coloured" : "")).join(", ")`);
+const emphasis = await sharer.evaluate(`[...document.querySelectorAll(".mud-dialog button")].map((each) => each.innerText.trim() + (each.className.includes("text-info") ? " coloured" : "")).join(", ")`);
 await sharer.clickText(".mud-dialog button", "View Only");
 const answered = Date.now();
 await live();
